@@ -932,7 +932,12 @@ function createApp(config, pool = null) {
   });
 
   app.get('/checkout/api/networks', requireAdmin, (_req, res) => {
-    res.json({ networks: getActiveUsdtNetworks() });
+    const networks = getActiveUsdtNetworks().map((n) => ({
+      ...n,
+      network: n.code,
+      enabled: true,
+    }));
+    res.json({ networks });
   });
 
   app.get('/checkout/api/rates', requireAdmin, async (_req, res) => {
