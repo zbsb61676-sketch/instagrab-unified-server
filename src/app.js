@@ -156,12 +156,19 @@ function createApp(config, pool = null) {
 
   // ===== 1. HEALTH & STATUS =====
   app.get('/health', (_req, res) => {
+    const networks = [
+      config.bscWallet ? { network: 'BEP20', healthy: true } : null,
+      config.aptosWallet ? { network: 'APTOS', healthy: true } : null,
+      config.tronWallet ? { network: 'TRC20', healthy: true } : null,
+      config.ethWallet || config.bscWallet ? { network: 'ERC20', healthy: true } : null,
+    ].filter(Boolean);
     res.json({
       service: 'instagrab-unified-server',
       status: 'ok',
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.floor(process.uptime()),
       database: pool ? 'postgres' : 'not_configured',
+      networks,
       modules: {
         core: true,
         mobile: true,
