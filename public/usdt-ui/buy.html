@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Checkout — USDT Pay</title>
+  <link rel="stylesheet" href="/static/usdt-ui/buy.css" />
+</head>
+<body>
+  <div class="checkout">
+    <!-- Left Column: Product Summary (Coterie split) -->
+    <section class="col col-left">
+      <div class="brand">
+        <a id="backLink" class="back-btn hidden" href="#" aria-label="Back">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </a>
+        <svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+          <circle cx="15" cy="15" r="15" fill="#211c40"></circle>
+          <circle cx="12.5" cy="15" r="5.5" stroke="#ffffff" stroke-width="1.8"></circle>
+          <circle cx="17.5" cy="15" r="5.5" stroke="#8f80f0" stroke-width="1.8"></circle>
+        </svg>
+        <span class="name">USDT Pay</span>
+      </div>
+
+      <p id="subLabel" class="sub-label">Loading…</p>
+
+      <div class="price">
+        <span id="heroAmount" class="amount">—</span>
+        <span id="heroUnit" class="cadence">USDT<br />approx.</span>
+      </div>
+
+      <p id="summaryDesc" class="summary-desc"></p>
+
+      <div class="item-card">
+        <div class="item-row">
+          <div>
+            <div id="itemTitle" class="title">—</div>
+            <div id="itemMeta" class="meta">One-time crypto payment</div>
+          </div>
+          <div id="itemPrice" class="amt">—</div>
+        </div>
+        <div class="inset-row">
+          <span id="rateBadge" class="save-badge">Auto-verified</span>
+          <span id="rateNote" class="inset-text">Rate locks on next step</span>
+          <span id="slugTag" class="inset-right"></span>
+        </div>
+      </div>
+
+      <div class="totals">
+        <div class="t-row border">
+          <span>Listed price</span>
+          <span id="listedPriceRow" class="val">—</span>
+        </div>
+        <div class="t-row muted border">
+          <span>Processing fee</span>
+          <span class="val">0.00 USDT</span>
+        </div>
+        <div class="t-row total">
+          <span>Estimated total</span>
+          <span id="estTotalRow" class="val">—</span>
+        </div>
+      </div>
+
+      <footer class="powered">
+        <span>Powered by <b>USDT Pay</b></span>
+        <span class="sep" aria-hidden="true"></span>
+        <span>Watch-only</span>
+        <span>Verified on-chain</span>
+      </footer>
+    </section>
+
+    <!-- Right Column: Network Selection & Continue -->
+    <section class="col col-right">
+      <div id="pausedBanner" class="paused-box hidden">
+        <h2 class="pay-title">Payment link paused</h2>
+        <p class="paused-sub">This payment link is temporarily unavailable. Please contact the seller for an updated link.</p>
+      </div>
+
+      <div id="formView">
+        <h2 class="pay-title">Choose payment network</h2>
+
+        <div class="field">
+          <label>Select your preferred USDT network</label>
+          <div id="networkCards" class="network-list"></div>
+        </div>
+
+        <div class="field">
+          <label for="emailInput">Email <span class="hint">(optional — attached as order reference)</span></label>
+          <input id="emailInput" class="input" type="email" placeholder="you@example.com" autocomplete="email" />
+        </div>
+
+        <button id="continueBtn" type="button" class="subscribe">
+          <span id="continueLabel">Continue to payment</span>
+          <svg class="lock-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </button>
+
+        <div id="errorMsg" class="msg error hidden"></div>
+
+        <p class="legal">
+          On the next screen you&apos;ll receive your locked exact USDT amount, QR code, and one-click wallet payment button.
+          Funds settle directly to the merchant&apos;s wallet.
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/usdt-ui/buy.js"></script>
+</body>
+</html>

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Checkout — USDT Pay</title>
+  <link rel="stylesheet" href="/static/usdt-ui/pay.css" />
+</head>
+<body>
+  <div class="checkout">
+    <!-- Left Column: Order & Amount Summary (Coterie split) -->
+    <section class="col col-left">
+      <div class="brand">
+        <a id="backLink" class="back-btn hidden" href="#" aria-label="Go back">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </a>
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="30" height="30" viewBox="0 0 30 30" fill="none">
+            <circle cx="15" cy="15" r="15" fill="#211c40"></circle>
+            <circle cx="12.5" cy="15" r="5.5" stroke="#ffffff" stroke-width="1.8"></circle>
+            <circle cx="17.5" cy="15" r="5.5" stroke="#8f80f0" stroke-width="1.8"></circle>
+          </svg>
+        </div>
+        <span class="name">USDT Pay</span>
+      </div>
+
+      <p id="subLabel" class="sub-label">Pay with USDT</p>
+
+      <div class="price">
+        <span id="heroAmount" class="amount">—</span>
+        <span class="cadence">USDT<br />due now</span>
+      </div>
+
+      <p id="summaryDesc" class="summary-desc">
+        Loading your locked payment invoice and on-chain verification details…
+      </p>
+
+      <div class="item-card">
+        <div class="item-row">
+          <div>
+            <div id="itemTitle" class="title">USDT Transfer</div>
+            <div id="itemMeta" class="meta">Official contract · Watch-only</div>
+          </div>
+          <div id="itemAmt" class="amt">— USDT</div>
+        </div>
+        <div class="inset-row">
+          <span id="networkBadge" class="save-badge">Verified</span>
+          <span id="networkFeeText" class="inset-text">Exact amount matching</span>
+          <span id="timerBox" class="inset-right">--:--</span>
+        </div>
+      </div>
+
+      <div class="totals">
+        <div class="t-row border">
+          <span>Base amount</span>
+          <span id="baseAmountRow" class="val">—</span>
+        </div>
+        <div class="t-row border">
+          <span class="t-label-with-icon">
+            Unique verification tag
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="16" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+          </span>
+          <span id="tagAmountRow" class="val">+0.0001 USDT</span>
+        </div>
+        <div class="t-row muted border">
+          <span>On-chain confirmations</span>
+          <span id="confRow" class="val">0 / 0</span>
+        </div>
+        <div class="t-row total">
+          <span>Total due today</span>
+          <span id="totalDueRow" class="val">— USDT</span>
+        </div>
+      </div>
+
+      <footer class="powered">
+        <span>Powered by <b>USDT Pay</b></span>
+        <span class="sep" aria-hidden="true"></span>
+        <span id="invoiceIdText" class="foot-link"></span>
+        <span class="foot-link">Watch-only</span>
+      </footer>
+    </section>
+
+    <!-- Right Column: Payment Action & Wallet Form (Coterie split) -->
+    <section class="col col-right">
+      <!-- Active Pay View -->
+      <div id="payView">
+        <h2 class="pay-title">Pay with crypto wallet</h2>
+
+        <div class="field">
+          <label>Recipient &amp; exact amount</label>
+          <div class="group">
+            <div class="group-row">
+              <div class="group-cell">
+                <span class="mini-label">Recipient address (<span id="netLabel">—</span>)</span>
+                <code id="walletAddress" class="mono-val">—</code>
+              </div>
+              <button id="copyAddrBtn" type="button" class="inline-action">Copy</button>
+            </div>
+            <div class="row2">
+              <div class="group-cell">
+                <span class="mini-label">Send exact amount</span>
+                <div class="amount-inline">
+                  <span id="exactAmount" class="mono-strong">— USDT</span>
+                  <button id="copyAmountBtn" type="button" class="inline-action">Copy</button>
+                </div>
+              </div>
+              <div class="group-cell">
+                <span class="mini-label">Network</span>
+                <span id="netCodeText" class="mono-strong">—</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="qr-card">
+          <div class="qr-frame">
+            <img id="qrImg" alt="Payment QR code" />
+          </div>
+          <div class="qr-copy">
+            <div class="qr-title">Scan with your mobile wallet</div>
+            <p class="qr-sub">Supports Trust Wallet, MetaMask, Petra, and TronLink. Double-check the network before sending.</p>
+          </div>
+        </div>
+
+        <div class="save-info status-card" id="statusCard">
+          <span id="statusDot" class="status-dot dot-pending" aria-hidden="true"></span>
+          <div class="si-body">
+            <div class="si-top">
+              <span id="statusTitle" class="si-title">Waiting for incoming transfer…</span>
+              <span id="confCount" class="si-conf">0 / 0</span>
+            </div>
+            <div class="track">
+              <div id="progressBar" class="bar"></div>
+            </div>
+            <div id="statusHint" class="si-sub">Checking blockchain automatically every 3 seconds.</div>
+          </div>
+        </div>
+
+        <div id="txRow" class="tx-row hidden">
+          <span>Detected transaction</span>
+          <a id="txLink" href="#" target="_blank" rel="noopener noreferrer">View on explorer ↗</a>
+        </div>
+
+        <button id="walletPayBtn" type="button" class="subscribe">
+          <span id="walletBtnLabel">Pay with connected wallet</span>
+          <svg class="lock-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </button>
+        <div id="walletMsg" class="msg hidden"></div>
+
+        <div class="promo-area">
+          <button id="toggleManualBtn" type="button" class="promo-link">Already paid? Verify with transaction hash</button>
+          <div id="manualPanel" class="manual-panel hidden">
+            <div class="manual-group">
+              <input id="txInput" class="manual-input" type="text" placeholder="Paste TxHash (0x… or Tron hash)" autocomplete="off" />
+              <button id="verifyBtn" type="button" class="manual-btn">Verify</button>
+            </div>
+            <div id="verifyMsg" class="msg hidden"></div>
+          </div>
+        </div>
+
+        <p class="legal">
+          After any exchange withdrawal fee, your wallet must send the exact USDT amount shown above.
+          Funds go directly to the merchant&apos;s self-custody wallet — zero private keys are stored on this server.
+        </p>
+      </div>
+
+      <!-- Paid Success View -->
+      <div id="paidView" class="done-view hidden">
+        <div class="check-circle" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </div>
+        <h2 id="paidTitle" class="pay-title">Payment verified</h2>
+        <p id="paidAmountText" class="done-sub"></p>
+
+        <div class="done-receipt">
+          <div class="t-row border">
+            <span>Status</span>
+            <span id="paidStatusBadge" class="save-badge">Paid</span>
+          </div>
+          <div class="t-row border">
+            <span>Network</span>
+            <span id="paidNetVal" class="val">—</span>
+          </div>
+          <div class="t-row">
+            <span>Transaction</span>
+            <a id="paidExplorerLink" class="inline-action hidden" href="#" target="_blank" rel="noopener noreferrer">View on explorer ↗</a>
+          </div>
+        </div>
+
+        <div id="deliveryCard" class="delivery-card hidden">
+          <div class="delivery-head">
+            <span id="deliveryLabel" class="delivery-title">Unlocked item</span>
+            <span class="save-badge">Unlocked</span>
+          </div>
+          <div id="deliveryContentWrap" class="delivery-box">
+            <code id="deliveryCode" class="delivery-code"></code>
+            <button id="copyDeliveryBtn" type="button" class="inline-action">Copy</button>
+          </div>
+          <a id="deliveryOpenLink" class="delivery-link-btn hidden" href="#" target="_blank" rel="noopener noreferrer">Open download / access ↗</a>
+          <p id="deliveryInstructions" class="delivery-note hidden"></p>
+        </div>
+
+        <div id="redirectBox" class="redirect-box hidden">
+          <p id="redirectText" class="done-sub">Redirecting you back in 5s…</p>
+          <a id="redirectNowBtn" class="subscribe" href="#">
+            <span>Continue now</span>
+            <svg class="lock-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <!-- Closed (expired / cancelled) View -->
+      <div id="closedView" class="done-view hidden">
+        <div class="closed-circle" aria-hidden="true">!</div>
+        <h2 id="closedTitle" class="pay-title">Invoice expired</h2>
+        <p id="closedSub" class="done-sub">Please return to the store and create a new payment invoice.</p>
+        <a id="closedReturnBtn" class="subscribe hidden" href="#">
+          <span>Return to store</span>
+        </a>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast hidden">Copied</div>
+  <script src="/static/usdt-ui/pay.js"></script>
+</body>
+</html>

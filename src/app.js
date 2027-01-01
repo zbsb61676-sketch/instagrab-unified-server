@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
+const QRCode = require('qrcode');
 const {
   safeEqual,
   generateLicenseKey,
@@ -410,7 +411,283 @@ function createApp(config, pool = null) {
     return res.status(202).json({ accepted: true });
   });
 
-  // ===== 6. REAL AUTO-VERIFIED USDT CHECKOUT (/pay/usdt, /api/usdt/*, /pay/:id) =====
+  // ===== 6. EXACT ORIGINAL USDT CHECKOUT (/buy/:slug, /pay/usdt, /pay/:id, /pay/:id/qr, /pay/:id/verify) =====
+  const USDT_NETWORKS = {
+    APTOS: {
+      code: 'APTOS',
+      name: 'Aptos Mainnet (USDt)',
+      label: 'Aptos',
+      subtitle: 'Native USDt',
+      badge: 'Instant · ~$0.001',
+      note: '1 confirm (BFT finality)',
+      contractAddress: '0x357b0b74bc833e95a115ad22604854d6b0fca151cecd94111770e5d6ffc9dc2b',
+      decimals: 6,
+      requiredConfirmations: 1,
+      chainIdHex: null,
+      explorerBaseUrl: 'https://explorer.aptoslabs.com/txn/',
+      apiUrl: 'https://api.mainnet.aptoslabs.com/v1',
+      wallet: () => config.aptosWallet,
+    },
+    BEP20: {
+      code: 'BEP20',
+      name: 'BNB Smart Chain (BEP-20)',
+      label: 'BEP-20',
+      subtitle: 'BNB Smart Chain',
+      badge: 'Low fee',
+      note: '~$0.01–$0.05 · 15 confirms',
+      contractAddress: '0x55d398326f99059ff775485246999027b3197955',
+      decimals: 18,
+      requiredConfirmations: 15,
+      chainIdHex: '0x38',
+      explorerBaseUrl: 'https://bscscan.com/tx/',
+      rpcUrl: 'https://bsc-rpc.publicnode.com',
+      wallet: () => config.bscWallet,
+    },
+    TRC20: {
+      code: 'TRC20',
+      name: 'TRON (TRC-20)',
+      label: 'TRC-20',
+      subtitle: 'Tron network',
+      badge: 'Popular',
+      note: '19 confirms · Official USDT',
+      contractAddress: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+      decimals: 6,
+      requiredConfirmations: 19,
+      chainIdHex: null,
+      explorerBaseUrl: 'https://tronscan.org/#/transaction/',
+      apiUrl: 'https://api.trongrid.io',
+      wallet: () => config.tronWallet,
+    },
+    ERC20: {
+      code: 'ERC20',
+      name: 'Ethereum Mainnet (ERC-20)',
+      label: 'ERC-20',
+      subtitle: 'Ethereum mainnet',
+      badge: 'Mainnet',
+      note: 'Higher gas · 12 confirms',
+      contractAddress: '0xdac17f958d2ee523a2206206994597c13d831ec7',
+      decimals: 6,
+      requiredConfirmations: 12,
+      chainIdHex: '0x1',
+      explorerBaseUrl: 'https://etherscan.io/tx/',
+      rpcUrl: 'https://ethereum-rpc.publicnode.com',
+      wallet: () => config.ethWallet || config.bscWallet,
+    },
+  };
+
+  function getActiveUsdtNetworks(allowedCodes = ['APTOS', 'BEP20', 'TRC20', 'ERC20']) {
+    const order = { APTOS: 0, BEP20: 1, TRC20: 2, ERC20: 3 };
+    return allowedCodes
+      .filter((code) => USDT_NETWORKS[code] && Boolean(USDT_NETWORKS[code].wallet()))
+      .sort((a, b) => (order[a] ?? 99) - (order[b] ?? 99))
+      .map((code) => {
+        const n = USDT_NETWORKS[code];
+        return { code: n.code, name: n.name, label: n.label, subtitle: n.subtitle, badge: n.badge, note: n.note };
+      });
+  }
+
+  function formatMicro(microVal, decimals = 6) {
+    const m = BigInt(String(microVal || '0'));
+    const whole = m / 1_000_000n;
+    const frac = String(m % 1_000_000n).padStart(6, '0').slice(0, decimals);
+    return `${whole}.${frac}`;
+  }
+
+  function serializePublicUsdtInvoice(row) {
+    const net = USDT_NETWORKS[row.network];
+    const baseMicro = BigInt(String(row.base_amount_micro || '0'));
+    const expMicro = BigInt(String(row.expected_amount_micro || '0'));
+    const tagMicro = expMicro > baseMicro ? expMicro - baseMicro : 0n;
+    return {
+      id: row.id,
+      network: row.network,
+      networkName: net?.name || row.network,
+      recipientAddress: row.recipient_address,
+      contractAddress: net?.contractAddress || null,
+      decimals: net?.decimals ?? 6,
+      chainIdHex: net?.chainIdHex || null,
+      baseAmount: formatMicro(baseMicro, 2),
+      verificationTag: formatMicro(tagMicro, 4),
+      expectedAmount: row.expected_amount_formatted,
+      expectedAmountMicro: String(row.expected_amount_micro),
+      fiatCurrency: row.fiat_currency || null,
+      fiatAmount: row.fiat_amount || null,
+      exchangeRate: row.exchange_rate || null,
+      status: row.status,
+      txHash: row.tx_hash || null,
+      explorerUrl: row.tx_hash && net?.explorerBaseUrl ? `${net.explorerBaseUrl}${row.tx_hash}` : null,
+      confirmations: Number(row.confirmations || 0),
+      requiredConfirmations: Number(row.required_confirmations || net?.requiredConfirmations || 1),
+      returnUrl: row.return_url || null,
+      delivery: row.status === 'paid' && row.delivery_content
+        ? {
+            type: row.delivery_type || 'keys',
+            label: row.delivery_label || 'InstaGrab PRO License Key',
+            content: row.delivery_content,
+            instructions: row.delivery_instructions || 'Activate this key inside the InstaGrab browser extension or Android app (PRO tab). Valid on up to 2 devices.',
+            deliveredAt: row.delivered_at || row.paid_at || null,
+          }
+        : null,
+      expiresAt: row.expires_at,
+      detectedAt: row.detected_at || null,
+      paidAt: row.paid_at || null,
+      createdAt: row.created_at,
+    };
+  }
+
+  async function resolveUsdtLink(rawSlug) {
+    const slug = String(rawSlug || 'instagrab-pro').toLowerCase();
+    if (pool) {
+      const r = await pool.query('SELECT * FROM payments.payment_links WHERE slug=$1 LIMIT 1', [slug]).catch(() => ({ rowCount: 0, rows: [] }));
+      if (r.rowCount > 0) return r.rows[0];
+    }
+    if (slug === 'instagrab-pro') {
+      return {
+        id: 'default-instagrab-pro',
+        slug: 'instagrab-pro',
+        title: 'InstaGrab PRO — Lifetime License',
+        description: 'Unlock unlimited Instagram downloads, bulk queue, and Stories on up to 2 devices (PC extension + Android app).',
+        amount: String(config.productPriceUsdt || 6),
+        currency: 'USDT',
+        active: true,
+        return_url: `${config.publicBaseUrl}/portal`,
+        allowed_networks_json: JSON.stringify(['APTOS', 'BEP20', 'TRC20', 'ERC20']),
+        delivery_type: 'keys',
+        delivery_label: 'InstaGrab PRO License Key',
+        delivery_content: 'Activate this key inside the InstaGrab browser extension or Android app (PRO tab). Valid on up to 2 devices.',
+      };
+    }
+    return null;
+  }
+
+  async function settlePaidUsdtInvoice(inv, { txHash, senderAddress, paidAmountRaw, confirmations }) {
+    let buyerEmail = null;
+    try {
+      const meta = inv.metadata_json ? JSON.parse(inv.metadata_json) : {};
+      buyerEmail = meta.buyerEmail || null;
+    } catch {}
+    const net = USDT_NETWORKS[inv.network];
+    const licenseKey = await mintLicenseInDb({
+      invoiceId: inv.id,
+      source: 'usdt',
+      buyerEmail,
+      network: inv.network,
+      amountLabel: `${inv.expected_amount_formatted} USDT`,
+    });
+    const paidAt = new Date().toISOString();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE payments.invoices
+         SET status='paid', tx_hash=$2, sender_address=$3, paid_amount_raw=$4, confirmations=$5,
+             delivery_content=$6, delivered_at=$7, paid_at=$7, updated_at=$7
+         WHERE id=$1`,
+        [inv.id, txHash, senderAddress || null, String(paidAmountRaw || ''), Number(confirmations || net?.requiredConfirmations || 1), licenseKey, paidAt]
+      );
+      await client.query(
+        `INSERT INTO payments.processed_transactions
+          (network, tx_hash, log_index, invoice_id, from_address, to_address, amount_raw, amount_micro, confirmed, outcome, created_at, updated_at)
+         VALUES ($1, $2, 0, $3, $4, $5, $6, $7, 1, 'matched', $8, $8)
+         ON CONFLICT DO NOTHING`,
+        [inv.network, txHash, inv.id, senderAddress || null, inv.recipient_address, String(paidAmountRaw || ''), String(inv.expected_amount_micro), paidAt]
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    if (buyerEmail) {
+      sendLicenseEmail(config, {
+        to: buyerEmail,
+        licenseKey,
+        invoiceId: inv.id,
+        amountLabel: `${inv.expected_amount_formatted} USDT`,
+        method: `USDT (${inv.network})`,
+      }).catch(() => {});
+    }
+    sendTelegramMessage(
+      config,
+      config.telegramAdminChatId,
+      `New InstaGrab PRO USDT Sale!\nInvoice: ${inv.id}\nNetwork: ${inv.network}\nAmount: ${inv.expected_amount_formatted} USDT\nTx: ${txHash}\nKey: ${licenseKey}`
+    ).catch(() => {});
+    const upd = await pool.query('SELECT * FROM payments.invoices WHERE id=$1', [inv.id]);
+    return upd.rows[0];
+  }
+
+  async function verifyTxOnChain(inv, rawTxHash) {
+    const net = USDT_NETWORKS[inv.network];
+    if (!net) return { verified: false, reason: 'Unsupported network.' };
+    const txHash = String(rawTxHash || '').trim();
+    const expectedMicro = BigInt(String(inv.expected_amount_micro));
+    const scale = 10n ** BigInt(Math.max(0, net.decimals - 6));
+    const expectedRaw = expectedMicro * scale;
+    const recipient = String(inv.recipient_address || '').trim();
+
+    if (inv.network === 'TRC20') {
+      const headers = { Accept: 'application/json' };
+      if (config.tronApiKey) headers['TRON-PRO-API-KEY'] = config.tronApiKey;
+      const r = await fetch(`${net.apiUrl}/v1/accounts/${encodeURIComponent(recipient)}/transactions/trc20?limit=50&contract_address=${net.contractAddress}`, { headers, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return { verified: false, reason: 'TronGrid temporarily unavailable.' };
+      const data = await r.json();
+      const tx = (data?.data || []).find((t) => String(t.transaction_id || '').toLowerCase() === txHash.toLowerCase());
+      if (!tx) return { verified: false, reason: 'Transaction not found for this wallet yet. Wait 10–20s and retry.' };
+      if (String(tx.to || '') !== recipient) return { verified: false, reason: 'Recipient address does not match.' };
+      if (BigInt(String(tx.value || '0')) !== expectedRaw) return { verified: false, reason: `Amount mismatch. Expected exact ${inv.expected_amount_formatted} USDT.` };
+      return { verified: true, txHash: tx.transaction_id, senderAddress: tx.from, paidAmountRaw: tx.value, confirmations: net.requiredConfirmations };
+    }
+
+    if (inv.network === 'BEP20' || inv.network === 'ERC20') {
+      const rpcPost = async (method, params) => {
+        const res = await fetch(net.rpcUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const j = await res.json();
+        return j?.result;
+      };
+      const receipt = await rpcPost('eth_getTransactionReceipt', [txHash]);
+      if (!receipt) return { verified: false, reason: 'Transaction receipt not confirmed yet. Wait a few seconds and retry.' };
+      if (receipt.status !== '0x1') return { verified: false, reason: 'Transaction failed on-chain.' };
+      const transferTopic = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+      const toLower = recipient.toLowerCase().replace(/^0x/, '');
+      const log = (receipt.logs || []).find((l) =>
+        String(l.address || '').toLowerCase() === net.contractAddress.toLowerCase() &&
+        Array.isArray(l.topics) &&
+        String(l.topics[0] || '').toLowerCase() === transferTopic &&
+        String(l.topics[2] || '').toLowerCase().endsWith(toLower)
+      );
+      if (!log) return { verified: false, reason: 'No matching USDT transfer to this wallet found in transaction.' };
+      const paidRaw = BigInt(log.data || '0x0');
+      if (paidRaw !== expectedRaw) return { verified: false, reason: `Amount mismatch. Expected exact ${inv.expected_amount_formatted} USDT.` };
+      const fromAddr = '0x' + String(log.topics[1] || '').slice(-40);
+      return { verified: true, txHash: receipt.transactionHash || txHash, senderAddress: fromAddr, paidAmountRaw: paidRaw.toString(), confirmations: net.requiredConfirmations };
+    }
+
+    if (inv.network === 'APTOS') {
+      const r = await fetch(`${net.apiUrl}/transactions/by_hash/${encodeURIComponent(txHash)}`, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return { verified: false, reason: 'Aptos transaction not found yet.' };
+      const tx = await r.json();
+      if (!tx || tx.success === false) return { verified: false, reason: 'Transaction failed or not committed.' };
+      const payloadStr = JSON.stringify(tx.payload || {}).toLowerCase();
+      if (!payloadStr.includes(recipient.toLowerCase().replace(/^0x/, '').replace(/^0+/, ''))) {
+        return { verified: false, reason: 'Recipient address does not match.' };
+      }
+      const args = tx.payload?.arguments || [];
+      const rawArg = args.length >= 3 ? String(args[2]) : '';
+      if (rawArg && BigInt(rawArg) !== expectedRaw) {
+        return { verified: false, reason: `Amount mismatch. Expected exact ${inv.expected_amount_formatted} USDT.` };
+      }
+      return { verified: true, txHash: tx.hash || txHash, senderAddress: tx.sender || null, paidAmountRaw: expectedRaw.toString(), confirmations: 1 };
+    }
+
+    return { verified: false, reason: 'Unsupported network.' };
+  }
+
   const runTronScan = () =>
     scanPendingTronInvoices({ pool, config, mintLicenseInDb, sendLicenseEmail, sendTelegramMessage }).catch((e) => ({
       scanned: 0,
@@ -424,9 +701,87 @@ function createApp(config, pool = null) {
     if (typeof t.unref === 'function') t.unref();
   }
 
-  app.get(['/pay', '/pay/usdt', '/buy/instagrab-pro'], (_req, res) =>
-    res.sendFile(path.join(publicDir, 'usdt-pay.html'))
+  app.get(['/pay', '/pay/usdt', '/buy', '/buy/:slug'], (_req, res) =>
+    res.sendFile(path.join(publicDir, 'usdt-ui', 'buy.html'))
   );
+
+  app.get('/buy/:slug/info', async (req, res) => {
+    const link = await resolveUsdtLink(req.params.slug);
+    if (!link) return res.status(404).json({ message: 'Payment link not found.' });
+    const allowed = JSON.parse(link.allowed_networks_json || '["APTOS","BEP20","TRC20","ERC20"]');
+    const networks = getActiveUsdtNetworks(allowed);
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      link: {
+        slug: link.slug,
+        title: link.title,
+        description: link.description || null,
+        amount: link.amount,
+        currency: link.currency || 'USDT',
+        active: Boolean(link.active),
+        returnUrl: link.return_url || null,
+        networks,
+        estimatedUsdt: Number(link.amount).toFixed(2),
+        exchangeRate: 1,
+        rateSource: 'direct',
+        deliveryType: link.delivery_type || 'keys',
+        availableKeys: null,
+        autoGenerateKeys: true,
+        outOfStock: false,
+      },
+    });
+  });
+
+  app.post('/buy/:slug/checkout', async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const link = await resolveUsdtLink(req.params.slug);
+    if (!link) return res.status(404).json({ message: 'Payment link not found.' });
+    if (!link.active) return res.status(409).json({ message: 'This payment link is currently paused.' });
+    const netCode = String(req.body?.network || 'TRC20').toUpperCase();
+    const net = USDT_NETWORKS[netCode];
+    const recipient = net?.wallet();
+    if (!net || !recipient) return res.status(503).json({ message: `${netCode} wallet is not configured on the server.` });
+
+    const baseMicro = BigInt(Math.round(Number(link.amount || config.productPriceUsdt || 6) * 1_000_000));
+    const offsetUnits = crypto.randomInt(100, 999) * 100; // 0.0100..0.0999 unique tag
+    const expectedMicro = baseMicro + BigInt(offsetUnits);
+    const formatted = formatMicro(expectedMicro, 4);
+    const id = `INV${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+    const buyerEmail = String(req.body?.email || '').trim().toLowerCase() || null;
+    const now = new Date();
+    const exp = new Date(now.getTime() + 30 * 60 * 1000);
+    const metaJson = JSON.stringify({ paymentLinkSlug: link.slug, productTitle: link.title, buyerEmail });
+
+    await pool.query(
+      `INSERT INTO payments.invoices
+        (id, network, recipient_address, base_amount_micro, expected_amount_micro, amount_offset,
+         expected_amount_formatted, status, metadata_json, return_url, required_confirmations, fiat_currency, fiat_amount,
+         delivery_type, delivery_label, delivery_instructions, expires_at, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10,'INR',$11,$12,$13,$14,$15,$16,$16)`,
+      [
+        id,
+        netCode,
+        recipient,
+        baseMicro.toString(),
+        expectedMicro.toString(),
+        offsetUnits,
+        formatted,
+        metaJson,
+        link.return_url || null,
+        net.requiredConfirmations,
+        String(config.priceInr),
+        link.delivery_type || 'keys',
+        link.delivery_label || 'InstaGrab PRO License Key',
+        link.delivery_content || 'Activate this key inside the InstaGrab browser extension or Android app (PRO tab). Valid on up to 2 devices.',
+        exp.toISOString(),
+        now.toISOString(),
+      ]
+    );
+    return res.status(201).json({
+      invoiceId: id,
+      checkoutUrl: `/pay/${id}`,
+    });
+  });
 
   app.get('/api/usdt/info', (_req, res) => {
     res.json({
@@ -438,56 +793,6 @@ function createApp(config, pool = null) {
         ERC20: Boolean(config.ethWallet || config.bscWallet),
         APTOS: Boolean(config.aptosWallet),
       },
-    });
-  });
-
-  app.post('/api/usdt/invoices', async (req, res) => {
-    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
-    const net = String(req.body?.network || 'TRC20').toUpperCase();
-    const wallets = {
-      TRC20: config.tronWallet,
-      BEP20: config.bscWallet,
-      ERC20: config.ethWallet || config.bscWallet,
-      APTOS: config.aptosWallet,
-    };
-    const recipient = wallets[net];
-    if (!recipient) {
-      return res.status(503).json({ message: `${net} wallet is not configured on the server.` });
-    }
-    const baseMicro = BigInt(Math.round(Number(config.productPriceUsdt || 6) * 1_000_000));
-    // Unique micro-amount offset (0.0100 to 0.0999 USDT) to match concurrent buyers accurately
-    const offsetUnits = (crypto.randomInt(100, 999)) * 100; // 10,000..99,900 micro
-    const expectedMicro = baseMicro + BigInt(offsetUnits);
-    const formatted = (Number(expectedMicro) / 1_000_000).toFixed(4);
-    const id = `INV${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
-    const buyerEmail = String(req.body?.email || '').trim().toLowerCase() || null;
-    const refCode = String(req.body?.refCode || '').trim().toUpperCase() || null;
-    const now = new Date();
-    const exp = new Date(now.getTime() + 30 * 60 * 1000);
-    const metaJson = JSON.stringify({ productTitle: 'InstaGrab PRO (Lifetime)', buyerEmail, refCode });
-
-    await pool.query(
-      `INSERT INTO payments.invoices
-        (id, network, recipient_address, base_amount_micro, expected_amount_micro, amount_offset,
-         expected_amount_formatted, status, metadata_json, required_confirmations, fiat_currency, fiat_amount,
-         delivery_type, delivery_label, expires_at, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,1,'INR',$9,'keys','InstaGrab PRO License',$10,$11,$11)`,
-      [
-        id,
-        net,
-        recipient,
-        baseMicro.toString(),
-        expectedMicro.toString(),
-        offsetUnits,
-        formatted,
-        metaJson,
-        String(config.priceInr),
-        exp.toISOString(),
-        now.toISOString(),
-      ]
-    );
-    return res.status(201).json({
-      invoice: { id, network: net, walletAddress: recipient, expectedAmount: formatted, status: 'pending', expiresAt: exp.toISOString() },
     });
   });
 
@@ -503,21 +808,52 @@ function createApp(config, pool = null) {
       inv = r.rows[0];
     }
     res.set('Cache-Control', 'no-store');
-    return res.json({
-      invoice: {
-        id: inv.id,
-        network: inv.network,
-        walletAddress: inv.recipient_address,
-        expectedAmount: inv.expected_amount_formatted,
-        status: inv.status,
-        txHash: inv.tx_hash || null,
-        licenseKey: inv.status === 'paid' ? inv.delivery_content || null : null,
-        expiresAt: inv.expires_at,
-      },
-    });
+    return res.json({ invoice: serializePublicUsdtInvoice(inv) });
   });
 
-  app.get('/pay/:id', (_req, res) => res.sendFile(path.join(publicDir, 'usdt-invoice.html')));
+  app.get('/pay/:id/qr', async (req, res) => {
+    if (!pool) return res.status(503).send('Database not configured');
+    const id = String(req.params.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const r = await pool.query('SELECT recipient_address FROM payments.invoices WHERE id = $1', [id]);
+    if (r.rowCount === 0) return res.status(404).send('Invoice not found');
+    const svg = await QRCode.toString(r.rows[0].recipient_address, {
+      type: 'svg',
+      margin: 2,
+      width: 240,
+      color: { dark: '#0b0e14', light: '#ffffff' },
+    });
+    res.set('Content-Type', 'image/svg+xml');
+    res.set('Cache-Control', 'no-store');
+    return res.send(svg);
+  });
+
+  app.post('/pay/:id/verify', async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const id = String(req.params.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const txHash = String(req.body?.txHash || '').trim();
+    if (txHash.length < 10) return res.status(400).json({ message: 'Enter a valid transaction hash.' });
+    const r = await pool.query('SELECT * FROM payments.invoices WHERE id = $1', [id]);
+    if (r.rowCount === 0) return res.status(404).json({ message: 'Invoice not found.' });
+    const inv = r.rows[0];
+    if (inv.status === 'paid') {
+      return res.json({ verified: true, invoice: serializePublicUsdtInvoice(inv) });
+    }
+    const already = await pool.query(
+      'SELECT invoice_id FROM payments.processed_transactions WHERE network=$1 AND LOWER(tx_hash)=LOWER($2) LIMIT 1',
+      [inv.network, txHash]
+    );
+    if (already.rowCount > 0 && already.rows[0].invoice_id !== inv.id) {
+      return res.status(409).json({ message: 'This transaction hash was already used for another invoice.' });
+    }
+    const check = await verifyTxOnChain(inv, txHash).catch((e) => ({ verified: false, reason: e.message }));
+    if (!check.verified) {
+      return res.json({ verified: false, reason: check.reason, invoice: serializePublicUsdtInvoice(inv) });
+    }
+    const updated = await settlePaidUsdtInvoice(inv, check);
+    return res.json({ verified: true, invoice: serializePublicUsdtInvoice(updated) });
+  });
+
+  app.get('/pay/:id', (_req, res) => res.sendFile(path.join(publicDir, 'usdt-ui', 'pay.html')));
 
   app.post('/admin/api/usdt/scan', requireAdmin, async (_req, res) => {
     return res.json(await runTronScan());
