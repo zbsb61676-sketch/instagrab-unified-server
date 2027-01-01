@@ -1,0 +1,18 @@
+{
+  "name": "instagrab-unified-server",
+  "version": "1.0.0",
+  "description": "Single unified Node.js/Express server for all 7 InstaGrab modules (fits 1 Render Free service = 744 hrs/mo)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "pg": "^8.13.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — InstaGrab</title>
+  <link rel="stylesheet" href="/static/landing.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a href="/" class="brand">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5b47e0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span>InstaGrab</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/privacy">Privacy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container doc">
+    <h1>Privacy Policy</h1>
+    <p class="updated">Last updated: December 28, 2026 &bull; Applies to the InstaGrab browser extension and companion license backend</p>
+
+    <div class="callout">
+      <strong>Short version:</strong> InstaGrab never collects your Instagram password, session cookies, DMs, private browsing activity, or downloaded photos/videos. Media is downloaded directly from Instagram's CDN to your device.
+    </div>
+
+    <h2>1. Data Stored Only on Your Device</h2>
+    <p>The following data is kept strictly inside your browser's local storage (<code>chrome.storage</code>) and is never sent to InstaGrab servers:</p>
+    <ul>
+      <li>Your extension preferences (subfolder name, filename template, notification settings, Ghost Mode toggles, Reels auto-scroll mode).</li>
+      <li>Your download history, downloaded shortcode index (for "Already Downloaded" badges), and live download queue state.</li>
+      <li>Optional Cloud Sync credentials you enter (Telegram Bot Token, Discord Webhook URL, Google Drive token/Apps Script URL, or Custom Webhook headers).</li>
+    </ul>
+
+    <h2>2. Data Sent to the InstaGrab License Backend</h2>
+    <p>Only when you activate or verify an InstaGrab PRO license key does the extension communicate with our backend server. The request contains:</p>
+    <ul>
+      <li>Your license key (e.g., <code>IGPRO-XXXX-XXXX-XXXX</code>).</li>
+      <li>A randomly generated anonymous device identifier (<code>deviceId</code>) created locally to enforce the 2-device seat limit.</li>
+      <li>A generic browser/OS label (e.g., Edge on Windows) and extension version number.</li>
+    </ul>
+    <p>On a regular interval, the extension also fetches public remote configuration (current price label, payment availability, and latest extension version) without sending any personal identifier.</p>
+
+    <h2>3. Optional Anonymous Error Reports</h2>
+    <p>To help fix breakage when Instagram changes its layout, InstaGrab includes an opt-out error reporting toggle in <strong>Settings &rarr; Anonymous error reports</strong>. When enabled, failed downloader actions may send:</p>
+    <ul>
+      <li>Feature name (e.g., <code>post_download</code>, <code>story_download</code>) and error code.</li>
+      <li>A sanitized, length-limited error message stripped of URLs, usernames, emails, and tokens.</li>
+      <li>A coarse page type (<code>post</code>, <code>reel</code>, <code>story</code>, <code>profile</code>, or <code>other</code>) and extension version.</li>
+    </ul>
+    <p>Reports are rate-limited locally (maximum 10 per hour) and never include Instagram media URLs, captions, handles, or IP-linked user profiles.</p>
+
+    <h2>4. Payments</h2>
+    <p>If you purchase InstaGrab PRO using cryptocurrency (USDT), our self-hosted payment verifier checks public blockchain transfers against our receive-only wallet address. No wallet private keys are stored on any server. Optional UPI payments are processed by ZapUPI under ZapUPI's own privacy policy.</p>
+
+    <h2>5. Third-Party Cloud Sync (User-Initiated Only)</h2>
+    <p>If you enable Cloud Auto-Sync (PRO) and supply your own destination credentials, the extension sends downloaded media directly from your browser to the service you configured (Telegram, Discord, Google Drive, or your own webhook). InstaGrab servers do not proxy or store those files.</p>
+
+    <h2>6. Permissions Explanation</h2>
+    <ul>
+      <li><code>downloads</code>: Save media and metadata exports to your Downloads folder and open the folder/file from the Queue.</li>
+      <li><code>storage</code>: Store your settings, download history, duplicate index, queue, and PRO license status locally.</li>
+      <li><code>tabs</code> / <code>activeTab</code>: Detect the active Instagram tab for quick Profile Backup and open checkout/HD media tabs on click.</li>
+      <li><code>alarms</code>: Periodically re-check your PRO license token and refresh public extension configuration.</li>
+      <li><code>host_permissions</code>: Access Instagram media CDNs, the InstaGrab license/payment endpoints, and user-chosen Cloud Sync APIs.</li>
+    </ul>
+
+    <h2>7. Data Retention &amp; Deletion</h2>
+    <p>Local data can be deleted anytime by clearing history in the extension popup or uninstalling the extension. To deactivate your license seat, click <strong>Deactivate License on this Device</strong> in the PRO tab. To request deletion of a license record or invoice email (if provided), contact the developer via the Microsoft Edge Add-ons store listing.</p>
+
+    <h2>8. Changes to This Policy</h2>
+    <p>We may update this Privacy Policy as new features are introduced. Material changes will be reflected by updating the "Last updated" date above and in our Edge Add-ons store disclosures.</p>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>&copy; 2026 InstaGrab &bull; Guru Prasad Behera</span>
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/privacy">Privacy Policy</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
