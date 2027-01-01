@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Merchant Studio — USDT Pay</title>
+  <link rel="stylesheet" href="/static/usdt-ui/checkout.css" />
+</head>
+<body>
+  <div class="checkout-shell">
+    <!-- Classic Coterie Two-Column Split -->
+    <div class="checkout">
+      <!-- Left Column: Invoice Creator & Live Pricing Preview -->
+      <section class="col col-left">
+        <div class="brand-bar">
+          <div class="brand">
+            <svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+              <circle cx="15" cy="15" r="15" fill="#211c40"></circle>
+              <circle cx="12.5" cy="15" r="5.5" stroke="#ffffff" stroke-width="1.8"></circle>
+              <circle cx="17.5" cy="15" r="5.5" stroke="#8f80f0" stroke-width="1.8"></circle>
+            </svg>
+            <span class="name">USDT Pay</span>
+          </div>
+          <div id="healthBadges" class="health-badges">
+            <span class="net-pill">Checking…</span>
+          </div>
+          <button type="button" id="logoutBtn" class="inline-action hidden">Sign out</button>
+        </div>
+
+        <p class="sub-label">Create a payment invoice</p>
+
+        <div class="price">
+          <span id="heroPreviewAmount" class="amount">1.00</span>
+          <span id="heroPreviewUnit" class="cadence">USDT<br />base price</span>
+        </div>
+
+        <p id="fxPreview" class="summary-desc">
+          Price in USDT or any local currency — rates lock automatically at invoice creation with unique micro-amount verification.
+        </p>
+
+        <!-- Network Picker Card (mirrors Coterie .item-card) -->
+        <div class="item-card">
+          <div class="network-grid" id="networkSelector">
+            <button type="button" class="net-btn active" data-network="BEP20">
+              <span class="net-code">BEP-20</span>
+              <span class="net-sub">BNB Smart Chain</span>
+            </button>
+            <button type="button" class="net-btn" data-network="APTOS">
+              <span class="net-code">Aptos</span>
+              <span class="net-sub">Native USDt</span>
+            </button>
+            <button type="button" class="net-btn" data-network="TRC20">
+              <span class="net-code">TRC-20</span>
+              <span class="net-sub">Tron network</span>
+            </button>
+            <button type="button" class="net-btn" data-network="ERC20">
+              <span class="net-code">ERC-20</span>
+              <span class="net-sub">Ethereum</span>
+            </button>
+          </div>
+          <div class="inset-row">
+            <span id="selectedNetBadge" class="save-badge">Low fee</span>
+            <span id="selectedNetNote" class="inset-text">~$0.01–$0.05 gas · 15 confirms</span>
+            <span id="liveRateLabel" class="inset-right">1:1 USDT</span>
+          </div>
+        </div>
+
+        <!-- Unified Price & Metadata Form (mirrors Coterie .group) -->
+        <div class="field">
+          <label for="amountInput">Order pricing &amp; details</label>
+          <div class="group">
+            <div class="row-currency">
+              <select id="currencySelect" class="group-select" aria-label="Currency">
+                <option value="USDT">USDT</option>
+                <option value="INR">INR (₹)</option>
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="GBP">GBP (£)</option>
+                <option value="AED">AED</option>
+                <option value="CAD">CAD</option>
+                <option value="AUD">AUD</option>
+                <option value="SGD">SGD</option>
+                <option value="JPY">JPY (¥)</option>
+              </select>
+              <input id="amountInput" class="group-input" type="number" step="0.01" min="0.01" value="1.00" placeholder="1.00" />
+            </div>
+            <div class="row2">
+              <input id="orderIdInput" class="group-input" type="text" placeholder="Order ID (optional)" />
+              <input id="returnUrlInput" class="group-input" type="text" placeholder="Return URL (optional)" />
+            </div>
+          </div>
+          <div class="preset-row" id="amountPresets">
+            <button type="button" class="chip" data-amount="0.10">0.10</button>
+            <button type="button" class="chip" data-amount="1.00">1</button>
+            <button type="button" class="chip" data-amount="5.00">5</button>
+            <button type="button" class="chip" data-amount="10.00">10</button>
+          </div>
+        </div>
+
+        <button id="createBtn" type="button" class="subscribe">
+          <span>Create payment invoice</span>
+          <svg class="lock-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </button>
+        <div id="createError" class="status-line error hidden"></div>
+
+        <footer class="powered">
+          <span>Powered by <b>USDT Pay</b></span>
+          <span class="sep" aria-hidden="true"></span>
+          <a href="/health" target="_blank" rel="noopener noreferrer">Health JSON</a>
+          <span>Watch-only</span>
+        </footer>
+      </section>
+
+      <!-- Right Column: Active Invoice Live Checkout Preview -->
+      <section class="col col-right">
+        <div id="emptyCheckout" class="empty-state">
+          <div class="empty-mark" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              <path d="M14 14h3v3h-3zM20 14v3M14 20h7"></path>
+            </svg>
+          </div>
+          <h2 class="pay-title">Invoice preview</h2>
+          <p class="empty-desc">Create an invoice on the left — or select any row in Recent Invoices below — to inspect the QR code, exact micro-amount, and live confirmation progress.</p>
+        </div>
+
+        <div id="activeCheckout" class="hidden">
+          <div class="preview-head">
+            <h2 class="pay-title compact">Live invoice</h2>
+            <div class="head-badges">
+              <span id="invStatusPill" class="save-badge badge-pending">Pending</span>
+              <span id="invNetworkBadge" class="net-tag">BEP20</span>
+              <span id="invTimer" class="timer-pill">--:--</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Payment destination &amp; amount</label>
+            <div class="group">
+              <div class="group-row">
+                <div class="group-cell">
+                  <span class="mini-label">Recipient address (<span id="invNetworkName">BNB Smart Chain</span>)</span>
+                  <code id="invAddress" class="mono-val">0x...</code>
+                </div>
+                <button id="copyAddressBtn" type="button" class="inline-action">Copy</button>
+              </div>
+              <div class="row2 info-split">
+                <div class="group-cell">
+                  <span class="mini-label">Exact amount due</span>
+                  <div class="amount-inline">
+                    <span id="invExactAmount" class="mono-strong">1.0001 USDT</span>
+                    <button id="copyAmountBtn" type="button" class="inline-action">Copy</button>
+                  </div>
+                </div>
+                <div class="group-cell">
+                  <span class="mini-label">Locked reference</span>
+                  <span id="invFiatMeta" class="mono-muted">Direct USDT</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="qr-card">
+            <div class="qr-frame">
+              <img id="invQr" alt="Wallet Receive QR Code" />
+            </div>
+            <div class="qr-copy">
+              <div class="qr-title">Ready to receive</div>
+              <p class="qr-sub">After any exchange withdrawal fee, your wallet must receive the exact micro-amount shown above.</p>
+            </div>
+          </div>
+
+          <div class="save-info">
+            <div class="si-body">
+              <div class="si-top">
+                <span id="invProgressLabel" class="si-title">Waiting for incoming USDT transfer…</span>
+                <span id="invConfirmations" class="si-conf">0 / 15</span>
+              </div>
+              <div class="track">
+                <div id="invProgressBar" class="bar"></div>
+              </div>
+              <div id="invIdLabel" class="si-sub"></div>
+            </div>
+          </div>
+
+          <div id="invTxRow" class="tx-row hidden">
+            <span>Transaction</span>
+            <a id="invTxLink" href="#" target="_blank" rel="noopener noreferrer">View on explorer ↗</a>
+          </div>
+
+          <a id="openHostedBtn" class="subscribe" href="#" target="_blank" rel="noopener noreferrer">
+            <span>Open auto-checkout page ↗</span>
+            <svg class="lock-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </a>
+
+          <div class="secondary-actions">
+            <div class="manual-group">
+              <input id="txHashInput" class="manual-input" type="text" placeholder="Verify by TxHash (optional)" />
+              <button id="verifyTxBtn" type="button" class="manual-btn">Verify</button>
+            </div>
+            <button id="cancelInvBtn" type="button" class="text-danger">Cancel invoice</button>
+          </div>
+          <div id="verifyMessage" class="status-line hidden"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Bottom Ledger Section (clean flat hairline tables) -->
+    <section class="ledger-band">
+      <div class="ledger-section">
+        <div class="section-head">
+          <h2>Shareable payment links <span class="hint">(buyers pick their network at <code>/buy/:slug</code>)</span></h2>
+        </div>
+        <div class="link-creator">
+          <input id="linkTitleInput" class="link-input" type="text" placeholder="Title (e.g. Pro Plan)" />
+          <input id="linkSlugInput" class="link-input" type="text" placeholder="slug (e.g. pro-plan)" />
+          <select id="linkCurrencySelect" class="link-input link-curr">
+            <option value="INR">INR (₹)</option>
+            <option value="USDT">USDT</option>
+            <option value="USD">USD ($)</option>
+            <option value="EUR">EUR (€)</option>
+            <option value="GBP">GBP (£)</option>
+            <option value="AED">AED</option>
+          </select>
+          <input id="linkAmountInput" class="link-input link-amt" type="number" step="0.01" min="0.01" placeholder="500" />
+          <input id="linkReturnInput" class="link-input" type="text" placeholder="Return URL (optional)" />
+          <button id="createLinkBtn" type="button" class="link-submit">Create link</button>
+        </div>
+        <div class="delivery-config">
+          <select id="linkDeliveryTypeSelect" class="link-input">
+            <option value="none">No digital delivery</option>
+            <option value="content">Auto-unlock link / secret message</option>
+            <option value="keys">Auto-assign unique license key (1 per buyer)</option>
+          </select>
+          <input id="linkDeliveryLabelInput" class="link-input hidden" type="text" placeholder="Heading (e.g. Your license key)" />
+          <textarea id="linkDeliveryContentInput" class="link-input link-textarea hidden" rows="2" placeholder="Paste download URL or secret instructions…"></textarea>
+          <textarea id="linkKeysInput" class="link-input link-textarea hidden" rows="3" placeholder="Paste license keys (one per line)…"></textarea>
+        </div>
+        <div id="linkMessage" class="status-line hidden"></div>
+        <div class="table-wrap link-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Product</th>
+                <th>Price</th>
+                <th>Delivery</th>
+                <th>Share URL</th>
+                <th>Paid</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="linksBody">
+              <tr><td colspan="7" class="empty-cell">No shareable links yet. Create one above!</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="keyDrawer" class="key-drawer hidden">
+          <div class="section-head">
+            <h3 id="keyDrawerTitle">License keys</h3>
+            <button id="closeKeyDrawerBtn" type="button" class="inline-action">Close</button>
+          </div>
+          <div class="key-add-row">
+            <textarea id="restockKeysInput" class="link-input link-textarea" rows="2" placeholder="Paste more keys (one per line)…"></textarea>
+            <button id="restockKeysBtn" type="button" class="link-submit">Add keys</button>
+          </div>
+          <div id="keyDrawerStats" class="hint key-stats"></div>
+          <div id="keyDrawerList" class="key-list"></div>
+        </div>
+      </div>
+
+      <div class="ledger-section">
+        <div class="section-head">
+          <h2>Recent invoices</h2>
+          <button id="refreshBtn" type="button" class="inline-action">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Network</th>
+                <th>Exact amount</th>
+                <th>Fiat locked</th>
+                <th>Order ID</th>
+                <th>Confirmations</th>
+                <th>Created</th>
+              </tr>
+            </thead>
+            <tbody id="invoicesBody">
+              <tr><td colspan="7" class="empty-cell">Loading invoices…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="ledger-section">
+        <div class="section-head">
+          <h2>Unmatched transfers <span class="hint">(wrong amount or sent without an invoice)</span></h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Network</th>
+                <th>Amount</th>
+                <th>From</th>
+                <th>Confirmed</th>
+                <th>Explorer</th>
+              </tr>
+            </thead>
+            <tbody id="unmatchedBody">
+              <tr><td colspan="5" class="empty-cell">None yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="authModal" class="auth-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <form id="authForm" class="auth-card">
+      <h2 id="authModalTitle">Sign in to Merchant Studio</h2>
+      <p class="auth-desc">Enter your <code>API_KEY</code> from Render Environment settings to unlock this remote dashboard.</p>
+      <input id="authKeyInput" class="auth-input" type="password" placeholder="API_KEY" autocomplete="current-password" required />
+      <button id="authSubmitBtn" type="submit" class="subscribe">Unlock Studio</button>
+      <div id="authError" class="status-line error hidden"></div>
+    </form>
+  </div>
+
+  <div id="toast" class="toast hidden">Copied</div>
+  <script src="/static/usdt-ui/checkout.js"></script>
+</body>
+</html>

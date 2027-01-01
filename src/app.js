@@ -105,7 +105,7 @@ function createApp(config, pool = null) {
       return { found: true, status: order.status, order, licenseKey: null };
     }
     try {
-      const r = await fetch('https://zapupi.com/api/order-status', {
+      const r = await fetch('https://pay.zapupi.com/api/order-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Api-Key': config.zapupiApiKey },
         body: JSON.stringify({ zap_key: config.zapupiApiKey, order_id: orderId }),
@@ -333,7 +333,7 @@ function createApp(config, pool = null) {
     const body = { zap_key: config.zapupiApiKey, order_id: orderId, amount: Number(amount), redirect_url: redirectUrl };
     if (/^\d{10}$/.test(mobile)) body.customer_mobile = mobile;
     try {
-      const apiRes = await fetch('https://zapupi.com/api/create-order', {
+      const apiRes = await fetch('https://pay.zapupi.com/api/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Api-Key': config.zapupiApiKey },
         body: JSON.stringify(body),
@@ -903,6 +903,190 @@ function createApp(config, pool = null) {
   });
 
   app.get('/pay/:id', (_req, res) => res.sendFile(path.join(publicDir, 'usdt-ui', 'pay.html')));
+
+  // ===== 6B. EXACT ORIGINAL USDT PAY ADMIN / MERCHANT STUDIO (/checkout, /usdt-admin) =====
+  app.get(['/checkout', '/usdt-admin'], (_req, res) => res.sendFile(path.join(publicDir, 'usdt-ui', 'checkout.html')));
+
+  app.post('/checkout/auth', (req, res) => {
+    const submitted = String(req.body?.apiKey || req.body?.password || '').trim();
+    const okKey = config.adminApiKey && safeEqual(submitted, config.adminApiKey);
+    const okPw = config.adminPanelPassword && safeEqual(submitted, config.adminPanelPassword);
+    if (!okKey && !okPw) {
+      return res.status(401).json({ message: 'Invalid API key or admin password.' });
+    }
+    const tok = signToken(config.sessionSecret, { admin: true, exp: Date.now() + 12 * 3600000 });
+    res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=${encodeURIComponent(tok)}; Path=/; Max-Age=43200; HttpOnly; SameSite=Lax${config.isProduction ? '; Secure' : ''}`);
+    return res.json({ authenticated: true });
+  });
+
+  app.post('/checkout/logout', (_req, res) => {
+    res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+    return res.json({ authenticated: false });
+  });
+
+  app.get('/checkout/api/networks', requireAdmin, (_req, res) => {
+    res.json({ networks: getActiveUsdtNetworks() });
+  });
+
+  app.get('/checkout/api/rates', requireAdmin, async (_req, res) => {
+    const sample = await convertFiatToUsdt(100, 'INR');
+    const rates = { USDT: 1, ...(fxCache?.rates || { INR: sample.rate }) };
+    res.json({ base: 'USDT', source: fxCache?.source || 'fallback', markupPercent: 0, rates });
+  });
+
+  app.get('/checkout/api/invoices', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const limit = Math.min(100, Math.max(1, Number(req.query?.limit || 20)));
+    const r = await pool.query('SELECT * FROM payments.invoices ORDER BY created_at DESC LIMIT $1', [limit]);
+    return res.json({ invoices: r.rows.map(serializePublicUsdtInvoice) });
+  });
+
+  app.post('/checkout/api/invoices', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const netCode = String(req.body?.network || 'TRC20').toUpperCase();
+    const net = USDT_NETWORKS[netCode];
+    const recipient = net?.wallet();
+    if (!net || !recipient) return res.status(400).json({ message: `${netCode} wallet not configured.` });
+    const currency = String(req.body?.currency || 'USDT').toUpperCase();
+    const amount = Number(req.body?.amount || 0);
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ message: 'Enter a valid positive amount.' });
+    const conv = await convertFiatToUsdt(amount, currency);
+    const baseMicro = BigInt(Math.round(conv.baseUsdt * 1_000_000));
+    const offsetUnits = crypto.randomInt(100, 999) * 100;
+    const expectedMicro = baseMicro + BigInt(offsetUnits);
+    const formatted = formatMicro(expectedMicro, 4);
+    const id = `INV${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+    const now = new Date();
+    const exp = new Date(now.getTime() + 30 * 60 * 1000);
+    const metaJson = JSON.stringify({ orderId: req.body?.orderId || null, source: 'merchant-studio' });
+    await pool.query(
+      `INSERT INTO payments.invoices
+        (id, network, recipient_address, base_amount_micro, expected_amount_micro, amount_offset,
+         expected_amount_formatted, status, metadata_json, return_url, required_confirmations,
+         fiat_currency, fiat_amount, exchange_rate, rate_source, rate_locked_at,
+         expires_at, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17)`,
+      [
+        id, netCode, recipient, baseMicro.toString(), expectedMicro.toString(), offsetUnits, formatted,
+        metaJson, req.body?.returnUrl || null, net.requiredConfirmations,
+        conv.fiatAmount ? conv.currency : null, conv.fiatAmount,
+        conv.fiatAmount ? String(conv.rate) : null, conv.fiatAmount ? conv.source : null, conv.fiatAmount ? conv.fetchedAt : null,
+        exp.toISOString(), now.toISOString(),
+      ]
+    );
+    const rowRes = await pool.query('SELECT * FROM payments.invoices WHERE id=$1', [id]);
+    return res.status(201).json({ invoice: serializePublicUsdtInvoice(rowRes.rows[0]) });
+  });
+
+  app.get('/checkout/api/invoices/:id/qr', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).send('Database not configured');
+    const id = String(req.params.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const r = await pool.query('SELECT recipient_address FROM payments.invoices WHERE id=$1', [id]);
+    if (r.rowCount === 0) return res.status(404).send('Not found');
+    const svg = await QRCode.toString(r.rows[0].recipient_address, { type: 'svg', margin: 2, width: 220, color: { dark: '#0b0e14', light: '#ffffff' } });
+    res.set('Content-Type', 'image/svg+xml');
+    return res.send(svg);
+  });
+
+  app.post('/checkout/api/invoices/:id/verify', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const id = String(req.params.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const txHash = String(req.body?.txHash || '').trim();
+    const r = await pool.query('SELECT * FROM payments.invoices WHERE id=$1', [id]);
+    if (r.rowCount === 0) return res.status(404).json({ message: 'Invoice not found.' });
+    const inv = r.rows[0];
+    if (inv.status === 'paid') return res.json({ verified: true, invoice: serializePublicUsdtInvoice(inv) });
+    const check = await verifyTxOnChain(inv, txHash).catch((e) => ({ verified: false, reason: e.message }));
+    if (!check.verified) return res.json({ verified: false, reason: check.reason, invoice: serializePublicUsdtInvoice(inv) });
+    const updated = await settlePaidUsdtInvoice(inv, check);
+    return res.json({ verified: true, invoice: serializePublicUsdtInvoice(updated) });
+  });
+
+  app.post('/checkout/api/invoices/:id/cancel', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const id = String(req.params.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    await pool.query("UPDATE payments.invoices SET status='cancelled', updated_at=$2 WHERE id=$1 AND status='pending'", [id, new Date().toISOString()]);
+    const r = await pool.query('SELECT * FROM payments.invoices WHERE id=$1', [id]);
+    if (r.rowCount === 0) return res.status(404).json({ message: 'Invoice not found.' });
+    return res.json({ invoice: serializePublicUsdtInvoice(r.rows[0]) });
+  });
+
+  app.get('/checkout/api/transfers/unmatched', requireAdmin, async (req, res) => {
+    if (!pool) return res.json({ transfers: [] });
+    const limit = Math.min(50, Math.max(1, Number(req.query?.limit || 20)));
+    const r = await pool.query("SELECT * FROM payments.processed_transactions WHERE outcome='unmatched' ORDER BY created_at DESC LIMIT $1", [limit]).catch(() => ({ rows: [] }));
+    return res.json({ transfers: r.rows });
+  });
+
+  app.get('/checkout/api/links', requireAdmin, async (_req, res) => {
+    if (!pool) return res.json({ links: [] });
+    const r = await pool.query('SELECT * FROM payments.payment_links ORDER BY created_at DESC').catch(() => ({ rows: [] }));
+    const links = r.rows.map((l) => ({
+      id: l.id, slug: l.slug, title: l.title, description: l.description,
+      amount: l.amount, currency: l.currency, active: Boolean(l.active),
+      returnUrl: l.return_url, deliveryType: l.delivery_type || 'none',
+      deliveryLabel: l.delivery_label || null,
+      buyUrl: `${config.publicBaseUrl}/buy/${l.slug}`,
+      networks: JSON.parse(l.allowed_networks_json || '[]'),
+    }));
+    return res.json({ links });
+  });
+
+  app.post('/checkout/api/links', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const b = req.body || {};
+    const slug = String(b.slug || '').trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    const title = String(b.title || '').trim();
+    const amount = String(Number(b.amount || 0).toFixed(2));
+    const currency = String(b.currency || 'USDT').toUpperCase();
+    if (!slug || !title || Number(amount) <= 0) return res.status(400).json({ message: 'Title, slug, and positive amount are required.' });
+    const id = `LNK${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+    const now = new Date().toISOString();
+    await pool.query(
+      `INSERT INTO payments.payment_links (id, slug, title, description, amount, currency, allowed_networks_json, return_url, delivery_type, delivery_label, delivery_content, active, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1,$12,$12)`,
+      [id, slug, title, b.description || null, amount, currency, JSON.stringify(b.networks || ['APTOS', 'BEP20', 'TRC20', 'ERC20']), b.returnUrl || null, b.deliveryType || 'none', b.deliveryLabel || null, b.deliveryContent || null, now]
+    );
+    return res.status(201).json({ link: { id, slug, title, amount, currency, active: true, buyUrl: `${config.publicBaseUrl}/buy/${slug}` } });
+  });
+
+  app.patch('/checkout/api/links/:slug', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const slug = String(req.params.slug || '').toLowerCase();
+    const active = req.body?.active ? 1 : 0;
+    await pool.query('UPDATE payments.payment_links SET active=$2, updated_at=$3 WHERE slug=$1', [slug, active, new Date().toISOString()]);
+    return res.json({ ok: true });
+  });
+
+  app.delete('/checkout/api/links/:slug', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    await pool.query('DELETE FROM payments.payment_links WHERE slug=$1', [String(req.params.slug || '').toLowerCase()]);
+    return res.json({ ok: true });
+  });
+
+  app.get('/checkout/api/links/:slug/keys', requireAdmin, async (req, res) => {
+    if (!pool) return res.json({ keys: [], available: 0, total: 0 });
+    const l = await pool.query('SELECT id FROM payments.payment_links WHERE slug=$1 LIMIT 1', [String(req.params.slug || '').toLowerCase()]);
+    if (l.rowCount === 0) return res.status(404).json({ message: 'Link not found.' });
+    const r = await pool.query('SELECT id, key_value, status, invoice_id, created_at FROM payments.license_keys WHERE payment_link_id=$1 ORDER BY created_at DESC LIMIT 200', [l.rows[0].id]).catch(() => ({ rows: [] }));
+    const avail = r.rows.filter((k) => k.status === 'available').length;
+    return res.json({ keys: r.rows, available: avail, total: r.rows.length });
+  });
+
+  app.post('/checkout/api/links/:slug/keys', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const l = await pool.query('SELECT id FROM payments.payment_links WHERE slug=$1 LIMIT 1', [String(req.params.slug || '').toLowerCase()]);
+    if (l.rowCount === 0) return res.status(404).json({ message: 'Link not found.' });
+    const rawKeys = Array.isArray(req.body?.keys) ? req.body.keys : String(req.body?.keys || '').split(/\r?\n/);
+    const clean = rawKeys.map((k) => String(k || '').trim()).filter(Boolean);
+    const now = new Date().toISOString();
+    let added = 0;
+    for (const k of clean) {
+      const ins = await pool.query("INSERT INTO payments.license_keys (id, payment_link_id, key_value, status, created_at) VALUES ($1,$2,$3,'available',$4) ON CONFLICT DO NOTHING", [crypto.randomUUID(), l.rows[0].id, k, now]).catch(() => ({ rowCount: 0 }));
+      added += ins.rowCount || 0;
+    }
+    return res.status(201).json({ added });
+  });
 
   app.post('/admin/api/usdt/scan', requireAdmin, async (_req, res) => {
     return res.json(await runTronScan());
