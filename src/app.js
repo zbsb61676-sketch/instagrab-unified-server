@@ -412,11 +412,11 @@ function createApp(config, pool = null) {
 <title>Pay with USDT — InstaGrab PRO</title><link rel="stylesheet" href="/static/zapupi.css"></head>
 <body><main class="shell"><section class="card"><div class="brand"><span class="dot"></span>InstaGrab PRO</div>
 <h1>Pay with USDT</h1><p class="sub">Send <strong>${config.productPriceUsdt} USDT</strong> on any supported network below, or pay instantly with UPI.</p>
-<div class="summary"><div class="row"><span>TRC20 (Tron)</span><span class="mono">${escapeHtml(config.tronWallet || 'Not set')}</span></div></div>
-<div class="summary"><div class="row"><span>BEP20 / ERC20</span><span class="mono">${escapeHtml(config.bscWallet || 'Not set')}</span></div></div>
-<div class="summary"><div class="row"><span>APTOS</span><span class="mono">${escapeHtml(config.aptosWallet || 'Not set')}</span></div></div>
-<a class="btn-primary link-btn" href="/zapupi/pay">Pay ₹${config.priceInr} via UPI Instead</a>
-<p class="alt"><a href="/">Back to InstaGrab</a></p></section></main></body></html>`);
+<div class="wallet-card"><div class="wallet-label">TRC20 (Tron)</div><code class="wallet-addr">${escapeHtml(config.tronWallet || 'Not set')}</code></div>
+<div class="wallet-card"><div class="wallet-label">BEP20 (BSC) / ERC20 (Ethereum)</div><code class="wallet-addr">${escapeHtml(config.bscWallet || 'Not set')}</code></div>
+<div class="wallet-card"><div class="wallet-label">APTOS</div><code class="wallet-addr">${escapeHtml(config.aptosWallet || 'Not set')}</code></div>
+<a class="btn-link-full" href="/zapupi/pay">Pay ₹${config.priceInr} via UPI Instead</a>
+<a class="back-link" href="/">Back to InstaGrab</a></section></main></body></html>`);
   });
 
   // ===== 7. TELEGRAM BOT WEBHOOK (/webhooks/telegram) =====
