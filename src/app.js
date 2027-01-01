@@ -705,11 +705,54 @@ function createApp(config, pool = null) {
     res.sendFile(path.join(publicDir, 'usdt-ui', 'buy.html'))
   );
 
+  let fxCache = null;
+  async function convertFiatToUsdt(rawAmount, rawCurrency = 'USDT') {
+    const amount = Number(rawAmount || 0);
+    const currency = String(rawCurrency || 'USDT').trim().toUpperCase();
+    if (currency === 'USDT') {
+      return { currency: 'USDT', fiatAmount: null, baseUsdt: amount, baseUsdtAmount: amount.toFixed(2), rate: 1, source: 'direct', fetchedAt: new Date().toISOString() };
+    }
+    if (!fxCache || Date.now() - fxCache.ms > 120_000) {
+      try {
+        const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=usd,inr,eur,gbp,aed,cad,aud,sgd,jpy', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+        if (r.ok) {
+          const d = await r.json();
+          if (d?.tether?.usd) {
+            const rates = {};
+            for (const [k, v] of Object.entries(d.tether)) if (typeof v === 'number' && v > 0) rates[k.toUpperCase()] = v;
+            fxCache = { rates, source: 'coingecko', fetchedAt: new Date().toISOString(), ms: Date.now() };
+          }
+        }
+      } catch {}
+    }
+    if (!fxCache || Date.now() - fxCache.ms > 120_000) {
+      try {
+        const r = await fetch('https://open.er-api.com/v6/latest/USD', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+        if (r.ok) {
+          const d = await r.json();
+          if (d?.rates?.INR) {
+            fxCache = { rates: d.rates, source: 'open.er-api.com', fetchedAt: new Date().toISOString(), ms: Date.now() };
+          }
+        }
+      } catch {}
+    }
+    const rate = fxCache?.rates?.[currency];
+    if (rate && rate > 0) {
+      const baseUsdt = Math.max(0.01, Math.round((amount / rate) * 100) / 100);
+      return { currency, fiatAmount: String(rawAmount), baseUsdt, baseUsdtAmount: baseUsdt.toFixed(2), rate: Math.round(rate * 100) / 100, source: fxCache.source, fetchedAt: fxCache.fetchedAt };
+    }
+    // Safe fallback: never treat INR as 1:1 USDT
+    const fallbackUsdt = currency === 'INR' ? Number(config.productPriceUsdt || 6) : amount;
+    const estRate = currency === 'INR' && fallbackUsdt > 0 ? Math.round((amount / fallbackUsdt) * 100) / 100 : 1;
+    return { currency, fiatAmount: String(rawAmount), baseUsdt: fallbackUsdt, baseUsdtAmount: fallbackUsdt.toFixed(2), rate: estRate, source: 'fallback', fetchedAt: new Date().toISOString() };
+  }
+
   app.get('/buy/:slug/info', async (req, res) => {
     const link = await resolveUsdtLink(req.params.slug);
     if (!link) return res.status(404).json({ message: 'Payment link not found.' });
     const allowed = JSON.parse(link.allowed_networks_json || '["APTOS","BEP20","TRC20","ERC20"]');
     const networks = getActiveUsdtNetworks(allowed);
+    const conv = await convertFiatToUsdt(link.amount, link.currency || 'USDT');
     res.set('Cache-Control', 'no-store');
     return res.json({
       link: {
@@ -721,9 +764,9 @@ function createApp(config, pool = null) {
         active: Boolean(link.active),
         returnUrl: link.return_url || null,
         networks,
-        estimatedUsdt: Number(link.amount).toFixed(2),
-        exchangeRate: 1,
-        rateSource: 'direct',
+        estimatedUsdt: conv.baseUsdtAmount,
+        exchangeRate: conv.rate,
+        rateSource: conv.source,
         deliveryType: link.delivery_type || 'keys',
         availableKeys: null,
         autoGenerateKeys: true,
@@ -742,7 +785,8 @@ function createApp(config, pool = null) {
     const recipient = net?.wallet();
     if (!net || !recipient) return res.status(503).json({ message: `${netCode} wallet is not configured on the server.` });
 
-    const baseMicro = BigInt(Math.round(Number(link.amount || config.productPriceUsdt || 6) * 1_000_000));
+    const conv = await convertFiatToUsdt(link.amount || config.productPriceUsdt || 6, link.currency || 'USDT');
+    const baseMicro = BigInt(Math.round(conv.baseUsdt * 1_000_000));
     const offsetUnits = crypto.randomInt(100, 999) * 100; // 0.0100..0.0999 unique tag
     const expectedMicro = baseMicro + BigInt(offsetUnits);
     const formatted = formatMicro(expectedMicro, 4);
@@ -755,9 +799,10 @@ function createApp(config, pool = null) {
     await pool.query(
       `INSERT INTO payments.invoices
         (id, network, recipient_address, base_amount_micro, expected_amount_micro, amount_offset,
-         expected_amount_formatted, status, metadata_json, return_url, required_confirmations, fiat_currency, fiat_amount,
+         expected_amount_formatted, status, metadata_json, return_url, required_confirmations,
+         fiat_currency, fiat_amount, exchange_rate, rate_source, rate_locked_at,
          delivery_type, delivery_label, delivery_instructions, expires_at, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10,'INR',$11,$12,$13,$14,$15,$16,$16)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$20)`,
       [
         id,
         netCode,
@@ -769,7 +814,11 @@ function createApp(config, pool = null) {
         metaJson,
         link.return_url || null,
         net.requiredConfirmations,
-        String(config.priceInr),
+        conv.fiatAmount ? conv.currency : null,
+        conv.fiatAmount,
+        conv.fiatAmount ? String(conv.rate) : null,
+        conv.fiatAmount ? conv.source : null,
+        conv.fiatAmount ? conv.fetchedAt : null,
         link.delivery_type || 'keys',
         link.delivery_label || 'InstaGrab PRO License Key',
         link.delivery_content || 'Activate this key inside the InstaGrab browser extension or Android app (PRO tab). Valid on up to 2 devices.',
