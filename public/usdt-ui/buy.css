@@ -355,3 +355,67 @@ html, body {
 }
 
 .hidden { display: none !important; }
+
+/* ===== Branded USDT Pay Loading Screen ===== */
+.ig-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  opacity: 1;
+  transition: opacity 0.28s ease, visibility 0.28s ease;
+}
+.ig-loader.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.ig-loader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 24px;
+}
+.ig-loader-mark {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ig-loader-mark svg {
+  position: relative;
+  z-index: 1;
+  animation: igLogoPulse 1.6s ease-in-out infinite;
+}
+.ig-loader-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2.5px solid #eceaf8;
+  border-top-color: #6b5be6;
+  animation: igRingSpin 0.85s linear infinite;
+}
+.ig-loader-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #211c40;
+}
+.ig-loader-sub {
+  font-size: 13px;
+  color: #64748b;
+}
+@keyframes igRingSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes igLogoPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}

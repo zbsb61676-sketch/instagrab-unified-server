@@ -428,6 +428,9 @@
       render(data.invoice);
     } catch (err) {
       els.summaryDesc.textContent = err.message;
+    } finally {
+      const loader = document.getElementById('igLoadingScreen');
+      if (loader) loader.classList.add('is-hidden');
     }
   }
 

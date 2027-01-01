@@ -166,6 +166,9 @@
       els.subLabel.textContent = err.message;
       els.continueBtn.disabled = true;
       showError(err.message);
+    } finally {
+      const loader = document.getElementById('igLoadingScreen');
+      if (loader) loader.classList.add('is-hidden');
     }
   }
 
@@ -176,6 +179,10 @@
     const email = els.emailInput.value.trim();
     els.continueBtn.disabled = true;
     els.continueLabel.textContent = 'Locking rate…';
+    const loader = document.getElementById('igLoadingScreen');
+    const loaderSub = document.getElementById('igLoaderSub');
+    if (loaderSub) loaderSub.textContent = 'Locking live USDT rate…';
+    if (loader) loader.classList.remove('is-hidden');
     try {
       const res = await fetch(`/buy/${encodeURIComponent(slug)}/checkout`, {
         method: 'POST',
@@ -186,6 +193,7 @@
       if (!res.ok) throw new Error(data.message || 'Could not start checkout');
       window.location.href = data.checkoutUrl;
     } catch (err) {
+      if (loader) loader.classList.add('is-hidden');
       showError(err.message);
       els.continueBtn.disabled = false;
       els.continueLabel.textContent = 'Continue to payment';
