@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payment Status — InstaGrab PRO</title>
+  <link rel="stylesheet" href="/static/zapupi.css" />
+</head>
+<body>
+  <main class="shell">
+    <section class="card">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>InstaGrab PRO</span>
+      </div>
+
+      <div id="pendingView">
+        <h1>Verifying payment…</h1>
+        <p class="sub">Confirming your payment directly with ZapUPI servers. Do not close this tab yet.</p>
+        <div class="meta-line">Order ID: <code id="orderIdText">—</code></div>
+      </div>
+
+      <div id="paidView" class="hidden">
+        <div class="badge badge-ok">Verified</div>
+        <h1>Payment confirmed</h1>
+        <p class="sub">Save your InstaGrab PRO license key below. It also activates automatically if the extension is installed.</p>
+        <div class="key-box">
+          <code id="deliveryCode">—</code>
+          <button id="copyKeyBtn" type="button" class="copy-btn">Copy</button>
+        </div>
+        <a class="btn" href="https://www.instagram.com/?payment=success">Open Instagram</a>
+        <p id="receiptWrap" class="foot hidden"><a id="receiptLink" href="#" target="_blank" rel="noopener noreferrer">View / Download PDF Receipt</a></p>
+        <p class="foot"><a href="/portal">Manage license &amp; devices</a></p>
+      </div>
+
+      <div id="failedView" class="hidden">
+        <div class="badge badge-fail">Not completed</div>
+        <h1>Payment failed</h1>
+        <p class="sub">Your payment was not confirmed by ZapUPI. No license key was issued and you were not charged.</p>
+        <a class="btn" href="/zapupi/pay">Try again</a>
+      </div>
+    </section>
+  </main>
+  <script src="/static/zapupi-callback.js"></script>
+</body>
+</html>

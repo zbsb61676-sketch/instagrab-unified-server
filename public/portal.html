@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>License Portal — InstaGrab PRO</title>
+  <link rel="stylesheet" href="/static/zapupi.css" />
+</head>
+<body>
+  <main class="shell">
+    <section class="card portal-card">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>InstaGrab PRO</span>
+      </div>
+      <h1>Manage your license</h1>
+      <p class="sub">Look up your license key, check receipt details, or release a lost browser seat anytime.</p>
+
+      <div class="tab-row" role="tablist">
+        <button id="tabKey" type="button" class="tab-btn active">By License Key</button>
+        <button id="tabOrder" type="button" class="tab-btn">By Order ID + Email</button>
+      </div>
+
+      <form id="lookupForm">
+        <div id="keyFields">
+          <label class="field">
+            <span>License Key</span>
+            <input id="licenseKeyInput" type="text" placeholder="IGPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" />
+          </label>
+        </div>
+
+        <div id="orderFields" class="hidden">
+          <label class="field">
+            <span>Invoice / Order ID</span>
+            <input id="invoiceIdInput" type="text" placeholder="inv_… or IGUPI-…" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>Purchase Email</span>
+            <input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email" />
+          </label>
+        </div>
+
+        <button id="lookupBtn" type="submit" class="btn">Look up license</button>
+      </form>
+
+      <div id="msgBox" class="msg hidden"></div>
+
+      <div id="resultView" class="result-panel hidden">
+        <div class="result-head">
+          <span id="statusBadge" class="badge badge-ok">Active</span>
+          <span id="planText" class="meta">Lifetime Plan</span>
+        </div>
+
+        <div class="key-box">
+          <code id="foundKey">—</code>
+          <button id="copyKeyBtn" type="button" class="copy-btn">Copy</button>
+        </div>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">Order / Invoice</span>
+            <span id="metaInvoice" class="meta-val">—</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Payment</span>
+            <span id="metaPayment" class="meta-val">—</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Purchased</span>
+            <span id="metaDate" class="meta-val">—</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Device Seats</span>
+            <span id="metaSeats" class="meta-val">0 / 2</span>
+          </div>
+        </div>
+
+        <div class="devices-head">Active devices</div>
+        <div id="deviceList" class="device-list"></div>
+      </div>
+
+      <p class="foot">
+        Need a license?
+        <a href="https://usdt-payment-verifier.onrender.com/buy/instagrab-pro">Pay with USDT</a>
+        ·
+        <a href="/zapupi/pay">Pay with UPI</a>
+      </p>
+    </section>
+  </main>
+  <script src="/static/portal.js"></script>
+</body>
+</html>

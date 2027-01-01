@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pay with UPI — InstaGrab PRO</title>
+  <link rel="stylesheet" href="/static/zapupi.css" />
+</head>
+<body>
+  <main class="shell">
+    <section class="card">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>InstaGrab PRO</span>
+      </div>
+      <h1>Pay with UPI</h1>
+      <p class="sub">Server-verified lifetime license checkout powered by ZapUPI. Your license key unlocks only after payment is confirmed.</p>
+
+      <div class="price-box">
+        <div>
+          <div class="label">Lifetime License (2 devices)</div>
+          <div class="meta">Instant IGPRO license key + PDF receipt</div>
+        </div>
+        <div id="priceText" class="price">₹499</div>
+      </div>
+
+      <label class="field">
+        <span>Email (optional, for receipt)</span>
+        <input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email" />
+      </label>
+
+      <label class="field">
+        <span>Mobile (optional, 10 digits)</span>
+        <input id="mobileInput" type="tel" maxlength="10" placeholder="9876543210" autocomplete="tel" />
+      </label>
+
+      <button id="payBtn" type="button" class="btn">Continue to UPI Payment</button>
+      <div id="msgBox" class="msg hidden"></div>
+
+      <p class="foot">Prefer crypto? <a href="https://usdt-payment-verifier.onrender.com/buy/instagrab-pro">Pay with USDT instead</a></p>
+    </section>
+  </main>
+  <script src="/static/zapupi-pay.js"></script>
+</body>
+</html>

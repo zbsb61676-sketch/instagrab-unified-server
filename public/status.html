@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>System Status — InstaGrab</title>
+  <link rel="stylesheet" href="/static/zapupi.css" />
+</head>
+<body>
+  <main class="shell">
+    <section class="card portal-card">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>InstaGrab Status</span>
+      </div>
+      <h1>Live system status</h1>
+      <p id="overallText" class="sub">Checking all services and blockchain watchers…</p>
+
+      <div id="overallBadge" class="badge badge-ok hidden">All systems operational</div>
+      <div id="serviceList" class="device-list" style="margin-top:12px;"></div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px;gap:10px;">
+        <span id="checkedAt" class="meta">Checking…</span>
+        <button id="refreshBtn" type="button" class="copy-btn">Refresh now</button>
+      </div>
+
+      <p class="foot">
+        <a href="/">Home</a> · <a href="/portal">License Portal</a> · <a href="/privacy">Privacy</a>
+      </p>
+    </section>
+  </main>
+  <script src="/static/status.js"></script>
+</body>
+</html>
