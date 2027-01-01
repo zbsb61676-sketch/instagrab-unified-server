@@ -10,8 +10,11 @@ const {
   verifyToken,
   parseCookies,
   escapeHtml,
+  generateOtp,
+  hashOtp,
   sendTelegramMessage,
   sendLicenseEmail,
+  sendPartnerVerificationEmail,
 } = require('./utils');
 const { scanPendingTronInvoices } = require('./usdtScanner');
 
@@ -531,6 +534,21 @@ function createApp(config, pool = null) {
     const text = String(msg?.text || '').trim();
     if (chatId && /^\/myid(@\w+)?$/i.test(text)) {
       await sendTelegramMessage(config, chatId, `Your Telegram Chat ID is: ${chatId}`);
+    } else if (chatId && /^\/start\s+(IG[A-Z0-9]{4,12})$/i.test(text)) {
+      const refCode = text.match(/^\/start\s+(IG[A-Z0-9]{4,12})$/i)[1].toUpperCase();
+      if (pool) {
+        const linked = await pool.query(
+          'UPDATE rewards.partners SET telegram_chat_id=$2 WHERE ref_code=$1 RETURNING email',
+          [refCode, String(chatId)]
+        ).catch(() => ({ rowCount: 0, rows: [] }));
+        if (linked.rowCount > 0) {
+          await sendTelegramMessage(
+            config,
+            chatId,
+            `Linked to InstaGrab Partner account (${linked.rows[0].email})! Go back to the portal and click "Send 6-Digit OTP".`
+          );
+        }
+      }
     } else if (chatId && (/^\/buy/i.test(text) || /^\/start$/i.test(text))) {
       await sendTelegramMessage(config, chatId, `InstaGrab PRO — Lifetime License (₹${config.priceInr}, 2 devices)\nChoose a payment option:`, {
         inline_keyboard: [
@@ -715,6 +733,22 @@ function createApp(config, pool = null) {
     return v && v.pid ? v.pid : null;
   }
 
+  async function issueAndSendPartnerVerification(partner) {
+    const token = crypto.randomBytes(24).toString('hex');
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    await pool.query(
+      'UPDATE rewards.partners SET verification_token=$2, verification_expires_at=$3 WHERE id=$1',
+      [partner.id, token, expiresAt]
+    );
+    const verifyUrl = `${config.publicBaseUrl}/rewards/api/auth/verify-email?token=${encodeURIComponent(token)}`;
+    return sendPartnerVerificationEmail(config, {
+      to: partner.email,
+      name: partner.name,
+      verifyUrl,
+      idempotencyKey: `partner-verify-${partner.id}-${Date.now()}`,
+    });
+  }
+
   app.get('/rewards', (_req, res) => res.sendFile(path.join(publicDir, 'rewards-ui', 'index.html')));
 
   app.post('/rewards/api/auth/register', async (req, res) => {
@@ -732,7 +766,140 @@ function createApp(config, pool = null) {
     await pool.query('INSERT INTO rewards.partners (id,name,email,password_hash,ref_code,created_at) VALUES ($1,$2,$3,$4,$5,$6)', [id, name.slice(0, 80), email, hashPw(pw), refCode, new Date().toISOString()]);
     const tok = signToken(config.sessionSecret, { pid: id, exp: Date.now() + 7 * 86400000 });
     res.setHeader('Set-Cookie', `${PARTNER_COOKIE}=${encodeURIComponent(tok)}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax${config.isProduction ? '; Secure' : ''}`);
-    return res.status(201).json({ ok: true, refCode });
+    const emailVerification = await issueAndSendPartnerVerification({ id, name: name.slice(0, 80), email }).catch((e) => ({ sent: false, error: e.message }));
+    return res.status(201).json({ ok: true, refCode, emailVerification });
+  });
+
+  app.get('/rewards/api/auth/verify-email', async (req, res) => {
+    const token = String(req.query?.token || '').trim();
+    let ok = false;
+    if (pool && token) {
+      const r = await pool.query('SELECT id, verification_expires_at FROM rewards.partners WHERE verification_token=$1', [token]);
+      if (r.rowCount > 0) {
+        const row = r.rows[0];
+        if (!row.verification_expires_at || new Date(row.verification_expires_at).getTime() >= Date.now()) {
+          await pool.query(
+            'UPDATE rewards.partners SET email_verified=TRUE, verification_token=NULL, verification_expires_at=NULL, verified_at=$2 WHERE id=$1',
+            [row.id, new Date().toISOString()]
+          );
+          ok = true;
+        }
+      }
+    }
+    const heading = ok ? 'Email Verified' : 'Verification Link Invalid';
+    const message = ok
+      ? 'Your InstaGrab Partner email is confirmed. You can now request real commission payouts.'
+      : 'This link is invalid or expired. Sign in to resend a new verification email.';
+    return res.status(ok ? 200 : 400).type('html').send(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${heading} — InstaGrab Partners</title>
+<link rel="stylesheet" href="/static/rewards-ui/rewards.css"></head>
+<body><div class="auth-wrap"><div class="auth-card">
+<h1>${heading}</h1>
+<p class="muted note-top">${message}</p>
+<a href="/rewards" class="btn-secondary-link">Open Partner Dashboard</a>
+</div></div></body></html>`);
+  });
+
+  app.post('/rewards/api/partner/resend-verification', async (req, res) => {
+    const pid = getPartnerUid(req);
+    if (!pid || !pool) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const r = await pool.query('SELECT id, name, email, email_verified FROM rewards.partners WHERE id=$1', [pid]);
+    if (r.rowCount === 0) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const p = r.rows[0];
+    if (p.email_verified) {
+      return res.json({ sent: false, message: 'Email is already verified.' });
+    }
+    const emailRes = await issueAndSendPartnerVerification(p).catch((e) => ({ sent: false, error: e.message }));
+    if (!emailRes.sent) {
+      return res.status(503).json({ error: 'EMAIL_SEND_FAILED', message: emailRes.error || 'Email service not configured yet.' });
+    }
+    return res.json({ sent: true, message: 'Verification email sent! Check your inbox.' });
+  });
+
+  app.post('/rewards/api/partner/telegram/send-otp', async (req, res) => {
+    const pid = getPartnerUid(req);
+    if (!pid || !pool) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    if (!config.telegramBotToken) {
+      return res.status(503).json({
+        error: 'TELEGRAM_NOT_CONFIGURED',
+        message: 'Telegram Bot is not configured on the server yet.',
+      });
+    }
+    const r = await pool.query('SELECT * FROM rewards.partners WHERE id=$1', [pid]);
+    if (r.rowCount === 0) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    let chatId = r.rows[0].telegram_chat_id || '';
+    const providedChatId = String(req.body?.chatId || '').trim();
+    if (providedChatId) {
+      if (!/^-?\d{5,20}$/.test(providedChatId)) {
+        return res.status(400).json({ error: 'INVALID_CHAT_ID', message: 'Enter a valid numeric Telegram Chat ID.' });
+      }
+      await pool.query(
+        `UPDATE rewards.partners
+         SET telegram_verified = CASE WHEN telegram_chat_id IS DISTINCT FROM $2 THEN FALSE ELSE telegram_verified END,
+             telegram_chat_id = $2
+         WHERE id = $1`,
+        [pid, providedChatId]
+      );
+      chatId = providedChatId;
+    }
+    if (!chatId) {
+      return res.status(400).json({
+        error: 'MISSING_CHAT_ID',
+        message: 'Link the Telegram bot or enter your numeric Chat ID first.',
+      });
+    }
+    const otp = generateOtp();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    await pool.query(
+      'UPDATE rewards.partners SET telegram_otp_hash=$2, telegram_otp_expires_at=$3, telegram_otp_attempts=0 WHERE id=$1',
+      [pid, hashOtp(otp, config.sessionSecret), expiresAt]
+    );
+    const sent = await sendTelegramMessage(
+      config,
+      chatId,
+      `InstaGrab Partners verification code: ${otp}\n\nThis code expires in 10 minutes. Never share it with anyone.`
+    );
+    if (!sent) {
+      return res.status(502).json({
+        error: 'TELEGRAM_SEND_FAILED',
+        message: 'Could not send Telegram OTP. Make sure you pressed Start on the bot first.',
+      });
+    }
+    return res.json({ sent: true, message: '6-digit OTP sent to your Telegram!' });
+  });
+
+  app.post('/rewards/api/partner/telegram/verify-otp', async (req, res) => {
+    const pid = getPartnerUid(req);
+    if (!pid || !pool) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const otp = String(req.body?.otp || '').trim();
+    if (!/^\d{6}$/.test(otp)) {
+      return res.status(400).json({ error: 'INVALID_OTP', message: 'Enter the 6-digit code from Telegram.' });
+    }
+    const r = await pool.query('SELECT * FROM rewards.partners WHERE id=$1', [pid]);
+    if (r.rowCount === 0 || !r.rows[0].telegram_otp_hash) {
+      return res.status(400).json({ error: 'NO_OTP_REQUESTED', message: 'Request a new OTP first.' });
+    }
+    const p = r.rows[0];
+    if (p.telegram_otp_expires_at && new Date(p.telegram_otp_expires_at).getTime() < Date.now()) {
+      await pool.query('UPDATE rewards.partners SET telegram_otp_hash=NULL, telegram_otp_expires_at=NULL WHERE id=$1', [pid]);
+      return res.status(400).json({ error: 'OTP_EXPIRED', message: 'OTP expired. Please request a new code.' });
+    }
+    const attempts = Number(p.telegram_otp_attempts || 0);
+    if (attempts >= 5) {
+      await pool.query('UPDATE rewards.partners SET telegram_otp_hash=NULL WHERE id=$1', [pid]);
+      return res.status(400).json({ error: 'TOO_MANY_ATTEMPTS', message: 'Too many wrong attempts. Request a new OTP.' });
+    }
+    if (!safeEqual(hashOtp(otp, config.sessionSecret), p.telegram_otp_hash)) {
+      const nextAttempts = attempts + 1;
+      await pool.query('UPDATE rewards.partners SET telegram_otp_attempts=$2 WHERE id=$1', [pid, nextAttempts]);
+      return res.status(400).json({ error: 'INVALID_OTP', message: `Wrong code. ${Math.max(0, 5 - nextAttempts)} attempts left.` });
+    }
+    await pool.query(
+      'UPDATE rewards.partners SET telegram_verified=TRUE, telegram_otp_hash=NULL, telegram_otp_expires_at=NULL, telegram_otp_attempts=0 WHERE id=$1',
+      [pid]
+    );
+    return res.json({ verified: true, message: 'Telegram verified!' });
   });
 
   app.post('/rewards/api/auth/login', async (req, res) => {
@@ -781,6 +948,12 @@ function createApp(config, pool = null) {
     const r = await pool.query('SELECT * FROM rewards.partners WHERE id=$1', [pid]);
     if (r.rowCount === 0) return res.status(401).json({ error: 'UNAUTHORIZED' });
     const p = r.rows[0];
+    if (!p.email_verified) {
+      return res.status(403).json({
+        error: 'EMAIL_NOT_VERIFIED',
+        message: 'Please verify your email address first before requesting a payout.',
+      });
+    }
     const amt = Math.round(Number(req.body?.amountInr || 0) * 100) / 100;
     const method = String(req.body?.method || 'upi').toLowerCase();
     const dest = String(req.body?.destination || '').trim();
