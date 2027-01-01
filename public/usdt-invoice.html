@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>USDT Invoice — InstaGrab PRO</title>
+  <link rel="stylesheet" href="/static/zapupi.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="card">
+      <div class="brand"><span class="dot"></span>InstaGrab PRO</div>
+      <h1 id="invHeading">Waiting for USDT payment…</h1>
+      <p class="sub" id="invSub">Send the <strong>exact amount</strong> below so our scanner matches your payment automatically.</p>
+
+      <div class="wallet-card">
+        <div class="wallet-label">Exact Amount to Send</div>
+        <code class="wallet-addr" id="exactAmount">Loading…</code>
+      </div>
+
+      <div class="wallet-card">
+        <div class="wallet-label" id="netLabel">Wallet Address</div>
+        <code class="wallet-addr" id="walletAddr">Loading…</code>
+      </div>
+
+      <div class="summary">
+        <div class="row">
+          <span id="statusText">Status: <strong>PENDING</strong></span>
+          <span id="timerText">--:--</span>
+        </div>
+      </div>
+
+      <div id="keyCard" class="wallet-card hidden">
+        <div class="wallet-label">Your InstaGrab PRO Lifetime Key</div>
+        <code class="wallet-addr" id="licenseKey"></code>
+        <button type="button" id="copyKeyBtn" class="btn-primary">Copy License Key</button>
+      </div>
+
+      <div id="msgBox" class="msg hidden"></div>
+
+      <a class="back-link" href="/pay/usdt">Create New Invoice</a>
+      <a class="back-link" href="/">Back to InstaGrab</a>
+    </section>
+  </main>
+  <script src="/static/usdt-invoice.js"></script>
+</body>
+</html>

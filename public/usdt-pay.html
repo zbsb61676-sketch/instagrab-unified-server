@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pay with USDT — InstaGrab PRO</title>
+  <link rel="stylesheet" href="/static/zapupi.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="card">
+      <div class="brand"><span class="dot"></span>InstaGrab PRO</div>
+      <h1>Pay with USDT</h1>
+      <p class="sub">Automatic on-chain verification. Your <code>IGPRO</code> license key unlocks automatically right after your transfer confirms.</p>
+
+      <div class="summary">
+        <div class="row">
+          <div>
+            <strong>Lifetime License (2 devices)</strong>
+            <div class="sub" id="netHint">TRC20 auto-verified on-chain</div>
+          </div>
+          <div class="price" id="usdtPrice">6 USDT</div>
+        </div>
+      </div>
+
+      <form id="usdtForm">
+        <label for="networkSelect">Network</label>
+        <select id="networkSelect" class="input-select">
+          <option value="TRC20">TRC20 — Tron (Auto-Verified)</option>
+          <option value="BEP20">BEP20 — BNB Smart Chain</option>
+          <option value="ERC20">ERC20 — Ethereum</option>
+          <option value="APTOS">APTOS</option>
+        </select>
+
+        <label for="emailInput">Email (for license key &amp; receipt)</label>
+        <input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email">
+
+        <button type="submit" id="createBtn" class="btn-primary">Generate Payment Invoice</button>
+      </form>
+
+      <div id="msgBox" class="msg hidden"></div>
+
+      <a class="btn-link-full" href="/zapupi/pay">Pay ₹499 via UPI Instead</a>
+      <a class="back-link" href="/">Back to InstaGrab</a>
+    </section>
+  </main>
+  <script src="/static/usdt-pay.js"></script>
+</body>
+</html>

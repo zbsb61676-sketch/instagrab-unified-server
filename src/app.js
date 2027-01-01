@@ -13,6 +13,7 @@ const {
   sendTelegramMessage,
   sendLicenseEmail,
 } = require('./utils');
+const { scanPendingTronInvoices } = require('./usdtScanner');
 
 const ADMIN_COOKIE = 'ig_unified_admin';
 
@@ -406,17 +407,117 @@ function createApp(config, pool = null) {
     return res.status(202).json({ accepted: true });
   });
 
-  // ===== 6. USDT CHECKOUT PAGE (/pay, /pay/usdt, /buy/instagrab-pro) =====
-  app.get(['/pay', '/pay/usdt', '/buy/instagrab-pro'], (_req, res) => {
-    res.type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pay with USDT — InstaGrab PRO</title><link rel="stylesheet" href="/static/zapupi.css"></head>
-<body><main class="shell"><section class="card"><div class="brand"><span class="dot"></span>InstaGrab PRO</div>
-<h1>Pay with USDT</h1><p class="sub">Send <strong>${config.productPriceUsdt} USDT</strong> on any supported network below, or pay instantly with UPI.</p>
-<div class="wallet-card"><div class="wallet-label">TRC20 (Tron)</div><code class="wallet-addr">${escapeHtml(config.tronWallet || 'Not set')}</code></div>
-<div class="wallet-card"><div class="wallet-label">BEP20 (BSC) / ERC20 (Ethereum)</div><code class="wallet-addr">${escapeHtml(config.bscWallet || 'Not set')}</code></div>
-<div class="wallet-card"><div class="wallet-label">APTOS</div><code class="wallet-addr">${escapeHtml(config.aptosWallet || 'Not set')}</code></div>
-<a class="btn-link-full" href="/zapupi/pay">Pay ₹${config.priceInr} via UPI Instead</a>
-<a class="back-link" href="/">Back to InstaGrab</a></section></main></body></html>`);
+  // ===== 6. REAL AUTO-VERIFIED USDT CHECKOUT (/pay/usdt, /api/usdt/*, /pay/:id) =====
+  const runTronScan = () =>
+    scanPendingTronInvoices({ pool, config, mintLicenseInDb, sendLicenseEmail, sendTelegramMessage }).catch((e) => ({
+      scanned: 0,
+      matched: 0,
+      error: e.message,
+    }));
+
+  // Background TRC20 auto-scanner every 20 seconds (no-op when no pending TRC20 invoices)
+  if (pool && config.tronWallet && config.nodeEnv !== 'test') {
+    const t = setInterval(() => { runTronScan(); }, 20_000);
+    if (typeof t.unref === 'function') t.unref();
+  }
+
+  app.get(['/pay', '/pay/usdt', '/buy/instagrab-pro'], (_req, res) =>
+    res.sendFile(path.join(publicDir, 'usdt-pay.html'))
+  );
+
+  app.get('/api/usdt/info', (_req, res) => {
+    res.json({
+      enabled: Boolean(config.tronWallet || config.bscWallet || config.aptosWallet),
+      priceUsdt: config.productPriceUsdt,
+      networks: {
+        TRC20: Boolean(config.tronWallet),
+        BEP20: Boolean(config.bscWallet),
+        ERC20: Boolean(config.ethWallet || config.bscWallet),
+        APTOS: Boolean(config.aptosWallet),
+      },
+    });
+  });
+
+  app.post('/api/usdt/invoices', async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const net = String(req.body?.network || 'TRC20').toUpperCase();
+    const wallets = {
+      TRC20: config.tronWallet,
+      BEP20: config.bscWallet,
+      ERC20: config.ethWallet || config.bscWallet,
+      APTOS: config.aptosWallet,
+    };
+    const recipient = wallets[net];
+    if (!recipient) {
+      return res.status(503).json({ message: `${net} wallet is not configured on the server.` });
+    }
+    const baseMicro = BigInt(Math.round(Number(config.productPriceUsdt || 6) * 1_000_000));
+    // Unique micro-amount offset (0.0100 to 0.0999 USDT) to match concurrent buyers accurately
+    const offsetUnits = (crypto.randomInt(100, 999)) * 100; // 10,000..99,900 micro
+    const expectedMicro = baseMicro + BigInt(offsetUnits);
+    const formatted = (Number(expectedMicro) / 1_000_000).toFixed(4);
+    const id = `INV${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+    const buyerEmail = String(req.body?.email || '').trim().toLowerCase() || null;
+    const refCode = String(req.body?.refCode || '').trim().toUpperCase() || null;
+    const now = new Date();
+    const exp = new Date(now.getTime() + 30 * 60 * 1000);
+    const metaJson = JSON.stringify({ productTitle: 'InstaGrab PRO (Lifetime)', buyerEmail, refCode });
+
+    await pool.query(
+      `INSERT INTO payments.invoices
+        (id, network, recipient_address, base_amount_micro, expected_amount_micro, amount_offset,
+         expected_amount_formatted, status, metadata_json, required_confirmations, fiat_currency, fiat_amount,
+         delivery_type, delivery_label, expires_at, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,1,'INR',$9,'keys','InstaGrab PRO License',$10,$11,$11)`,
+      [
+        id,
+        net,
+        recipient,
+        baseMicro.toString(),
+        expectedMicro.toString(),
+        offsetUnits,
+        formatted,
+        metaJson,
+        String(config.priceInr),
+        exp.toISOString(),
+        now.toISOString(),
+      ]
+    );
+    return res.status(201).json({
+      invoice: { id, network: net, walletAddress: recipient, expectedAmount: formatted, status: 'pending', expiresAt: exp.toISOString() },
+    });
+  });
+
+  app.get('/pay/:id/status', async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const id = String(req.params.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    let r = await pool.query('SELECT * FROM payments.invoices WHERE id = $1', [id]);
+    if (r.rowCount === 0) return res.status(404).json({ message: 'Invoice not found.' });
+    let inv = r.rows[0];
+    if (inv.status === 'pending' && inv.network === 'TRC20') {
+      await runTronScan();
+      r = await pool.query('SELECT * FROM payments.invoices WHERE id = $1', [id]);
+      inv = r.rows[0];
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      invoice: {
+        id: inv.id,
+        network: inv.network,
+        walletAddress: inv.recipient_address,
+        expectedAmount: inv.expected_amount_formatted,
+        status: inv.status,
+        txHash: inv.tx_hash || null,
+        licenseKey: inv.status === 'paid' ? inv.delivery_content || null : null,
+        expiresAt: inv.expires_at,
+      },
+    });
+  });
+
+  app.get('/pay/:id', (_req, res) => res.sendFile(path.join(publicDir, 'usdt-invoice.html')));
+
+  app.post('/admin/api/usdt/scan', requireAdmin, async (_req, res) => {
+    return res.json(await runTronScan());
   });
 
   // ===== 7. TELEGRAM BOT WEBHOOK (/webhooks/telegram) =====
