@@ -543,7 +543,12 @@ function createApp(config, pool = null) {
     return res.json({ ok: true });
   });
 
-  // ===== 8. ADMIN PORTAL (/admin) & PROTECTED API (/admin/api/*) =====
+  // ===== 8. EXACT ADMIN COMMAND CENTER (/admin) & REAL SUPABASE APIS =====
+  app.get('/admin', (_req, res) => res.sendFile(path.join(publicDir, 'admin-ui', 'index.html')));
+  app.get('/admin/api/session', (req, res) => {
+    res.json({ authenticated: isAdminAuthed(req), passwordConfigured: Boolean(config.adminPanelPassword) });
+  });
+
   app.post('/admin/auth/login', (req, res) => {
     if (!config.adminPanelPassword) return res.status(503).json({ message: 'ADMIN_PANEL_PASSWORD not set.' });
     if (!safeEqual(String(req.body?.password || ''), config.adminPanelPassword)) {
@@ -561,46 +566,250 @@ function createApp(config, pool = null) {
 
   app.get('/admin/api/overview', requireAdmin, async (_req, res) => {
     if (!pool) return res.status(503).json({ error: 'DATABASE_NOT_CONFIGURED' });
-    const [lic, act, mob, inv, part] = await Promise.all([
+    const [lic, act, mob, rInv, uInv, part] = await Promise.all([
       pool.query('SELECT COUNT(*)::int AS cnt FROM instagrab.licenses').catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query('SELECT COUNT(*)::int AS cnt FROM instagrab.license_activations').catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query('SELECT COUNT(*)::int AS cnt FROM mobile.devices').catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query('SELECT COUNT(*)::int AS cnt FROM receipts.invoices').catch(() => ({ rows: [{ cnt: 0 }] })),
+      pool.query('SELECT COUNT(*)::int AS cnt FROM payments.invoices').catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query('SELECT COUNT(*)::int AS cnt FROM rewards.partners').catch(() => ({ rows: [{ cnt: 0 }] })),
     ]);
-    return res.json({ licenses: lic.rows[0].cnt, activeDevices: act.rows[0].cnt, mobileDevices: mob.rows[0].cnt, receipts: inv.rows[0].cnt, partners: part.rows[0].cnt });
+    return res.json({
+      generatedAt: new Date().toISOString(),
+      instagrab: { ok: true, data: { totalLicenses: lic.rows[0].cnt, activeDevices: act.rows[0].cnt } },
+      mobile: { ok: true, data: { stats: { totalDevices: mob.rows[0].cnt } } },
+      receipts: { ok: true, data: { stats: { totalInvoices: rInv.rows[0].cnt, paidReceipts: rInv.rows[0].cnt, totalUsdtRevenue: '0' } } },
+      usdt: { ok: true, data: { total: uInv.rows[0].cnt } },
+      rewards: { ok: true, data: { stats: { totalPartners: part.rows[0].cnt } } },
+    });
+  });
+
+  app.get('/admin/api/services/health', requireAdmin, async (_req, res) => {
+    let dbOk = false;
+    const t0 = Date.now();
+    if (pool) { try { await pool.query('SELECT 1'); dbOk = true; } catch {} }
+    const dbMs = Date.now() - t0;
+    return res.json({
+      checkedAt: new Date().toISOString(),
+      services: [
+        { id: 'db', name: 'Supabase Postgres', ok: dbOk, status: dbOk ? 200 : 500, latencyMs: dbMs, keyConfigured: Boolean(pool) },
+        { id: 'zapupi', name: 'ZapUPI Gateway', ok: Boolean(config.zapupiApiKey), status: config.zapupiApiKey ? 200 : 503, latencyMs: 0, keyConfigured: Boolean(config.zapupiApiKey) },
+        { id: 'resend', name: 'Resend Email', ok: Boolean(config.resendApiKey), status: config.resendApiKey ? 200 : 503, latencyMs: 0, keyConfigured: Boolean(config.resendApiKey) },
+        { id: 'telegram', name: 'Telegram Bot (@' + config.telegramBotUsername + ')', ok: Boolean(config.telegramBotToken), status: config.telegramBotToken ? 200 : 503, latencyMs: 0, keyConfigured: Boolean(config.telegramBotToken) },
+        { id: 'usdt', name: 'USDT Scanner (TRC20)', ok: Boolean(config.tronWallet), status: config.tronWallet ? 200 : 503, latencyMs: 0, keyConfigured: Boolean(config.tronWallet) },
+      ],
+    });
+  });
+
+  app.get('/admin/api/mobile/config', requireAdmin, async (_req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const r = await pool.query('SELECT * FROM mobile.app_config WHERE id = 1');
+    const c = r.rows[0] || {};
+    return res.json({
+      config: {
+        latestVersion: c.latest_version || '1.3.0',
+        minVersion: c.min_version || '1.0.0',
+        apkUrl: c.apk_url || `${config.publicBaseUrl}/download/android`,
+        releaseNotes: c.release_notes || '',
+        priceLabel: c.price_label || `₹${config.priceInr}`,
+        maintenanceMode: Boolean(c.maintenance_mode),
+      },
+    });
+  });
+
+  app.patch('/admin/api/mobile/config', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const b = req.body || {};
+    await pool.query(
+      `UPDATE mobile.app_config
+       SET latest_version=COALESCE($1, latest_version),
+           min_version=COALESCE($2, min_version),
+           apk_url=COALESCE($3, apk_url),
+           release_notes=COALESCE($4, release_notes),
+           price_label=COALESCE($5, price_label),
+           maintenance_mode=COALESCE($6, maintenance_mode),
+           updated_at=$7
+       WHERE id=1`,
+      [b.latestVersion || null, b.minVersion || null, b.apkUrl || null, b.releaseNotes ?? null, b.priceLabel || null, b.maintenanceMode === undefined ? null : (b.maintenanceMode ? 1 : 0), new Date().toISOString()]
+    );
+    return res.json({ ok: true });
+  });
+
+  app.get('/admin/api/licenses', requireAdmin, async (_req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const r = await pool.query(
+      `SELECT l.license_key AS key, l.buyer_email AS "buyerEmail", l.max_devices AS "maxDevices", l.revoked,
+              (SELECT COUNT(*)::int FROM instagrab.license_activations a WHERE a.license_key = l.license_key) AS "deviceCount"
+       FROM instagrab.licenses l ORDER BY l.created_at DESC LIMIT 100`
+    );
+    return res.json({ licenses: r.rows.map((x) => ({ ...x, revoked: Boolean(x.revoked) })) });
   });
 
   app.post('/admin/api/licenses/issue', requireAdmin, async (req, res) => {
-    if (!pool) return res.status(503).json({ error: 'DATABASE_NOT_CONFIGURED' });
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
     const invId = String(req.body?.invoiceId || `ADM_${Date.now()}`);
-    const key = await mintLicenseInDb({
-      invoiceId: invId,
-      source: 'admin',
-      buyerEmail: req.body?.email || null,
-      network: 'ADMIN',
-      amountLabel: 'manual',
+    const key = await mintLicenseInDb({ invoiceId: invId, source: 'admin', buyerEmail: req.body?.email || null, network: 'ADMIN', amountLabel: 'manual' });
+    return res.status(201).json({ ok: true, key, license: { key, invoiceId: invId } });
+  });
+
+  app.post('/admin/api/licenses/:key/revoke', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const revoked = req.body?.revoked ? 1 : 0;
+    await pool.query('UPDATE instagrab.licenses SET revoked=$2, updated_at=$3 WHERE license_key=$1', [req.params.key, revoked, new Date().toISOString()]);
+    return res.json({ ok: true });
+  });
+
+  app.post('/admin/api/licenses/:key/reset-devices', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    await pool.query('DELETE FROM instagrab.license_activations WHERE license_key=$1', [req.params.key]);
+    return res.json({ ok: true });
+  });
+
+  app.get('/admin/api/rewards/partners', requireAdmin, async (_req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const r = await pool.query('SELECT id, name, email, ref_code AS "refCode", cash_balance_inr AS "cashBalanceInr", promo_credits_inr AS "promoCreditsInr", sales_count AS "salesCount" FROM rewards.partners ORDER BY created_at DESC LIMIT 100');
+    return res.json({ partners: r.rows });
+  });
+
+  app.get('/admin/api/rewards/payouts', requireAdmin, async (_req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const r = await pool.query('SELECT id, partner_email AS "partnerEmail", ref_code AS "refCode", amount_inr AS "amountInr", method, destination, status FROM rewards.payouts ORDER BY created_at DESC LIMIT 100');
+    return res.json({ payouts: r.rows });
+  });
+
+  app.post('/admin/api/rewards/payouts/:id/status', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const status = String(req.body?.status || '').toLowerCase();
+    if (status !== 'paid' && status !== 'rejected') return res.status(400).json({ message: 'Invalid status.' });
+    const poRes = await pool.query('SELECT * FROM rewards.payouts WHERE id=$1', [req.params.id]);
+    if (poRes.rowCount === 0) return res.status(404).json({ message: 'Not found.' });
+    const po = poRes.rows[0];
+    if (po.status !== 'pending') return res.status(409).json({ message: `Already ${po.status}.` });
+    await pool.query('UPDATE rewards.payouts SET status=$2, updated_at=$3 WHERE id=$1', [po.id, status, new Date().toISOString()]);
+    if (status === 'paid') await pool.query('UPDATE rewards.partners SET total_withdrawn_inr=total_withdrawn_inr+$2 WHERE id=$1', [po.partner_id, po.amount_inr]);
+    if (status === 'rejected') await pool.query('UPDATE rewards.partners SET cash_balance_inr=cash_balance_inr+$2 WHERE id=$1', [po.partner_id, po.amount_inr]);
+    return res.json({ ok: true });
+  });
+
+  app.post('/admin/api/rewards/credits/grant', requireAdmin, async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const prepaid = Math.max(0, Number(req.body?.prepaidInr || 0));
+    const credits = Math.round(prepaid * 2 * 100) / 100;
+    await pool.query('UPDATE rewards.partners SET promo_credits_inr=promo_credits_inr+$2 WHERE id=$1', [req.body?.partnerId, credits]);
+    return res.json({ ok: true, creditsAdded: credits });
+  });
+
+  // ===== 9. EXACT PARTNER & REWARDS PORTAL (/rewards) =====
+  const PARTNER_COOKIE = 'ig_unified_partner';
+  function hashPw(pw) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    return `${salt}:${crypto.scryptSync(pw, salt, 64).toString('hex')}`;
+  }
+  function checkPw(pw, stored) {
+    if (!pw || !stored || !stored.includes(':')) return false;
+    const [salt, exp] = stored.split(':');
+    return safeEqual(crypto.scryptSync(pw, salt, 64).toString('hex'), exp);
+  }
+  function getPartnerUid(req) {
+    const v = verifyToken(config.sessionSecret, parseCookies(req)[PARTNER_COOKIE]);
+    return v && v.pid ? v.pid : null;
+  }
+
+  app.get('/rewards', (_req, res) => res.sendFile(path.join(publicDir, 'rewards-ui', 'index.html')));
+
+  app.post('/rewards/api/auth/register', async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const name = String(req.body?.name || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const pw = String(req.body?.password || '');
+    if (name.length < 2) return res.status(400).json({ message: 'Enter your name.' });
+    if (!email.includes('@')) return res.status(400).json({ message: 'Enter a valid email.' });
+    if (pw.length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters.' });
+    const ex = await pool.query('SELECT id FROM rewards.partners WHERE email=$1', [email]);
+    if (ex.rowCount > 0) return res.status(409).json({ message: 'Email already registered.' });
+    const id = crypto.randomUUID();
+    const refCode = 'IG' + crypto.randomBytes(3).toString('hex').toUpperCase();
+    await pool.query('INSERT INTO rewards.partners (id,name,email,password_hash,ref_code,created_at) VALUES ($1,$2,$3,$4,$5,$6)', [id, name.slice(0, 80), email, hashPw(pw), refCode, new Date().toISOString()]);
+    const tok = signToken(config.sessionSecret, { pid: id, exp: Date.now() + 7 * 86400000 });
+    res.setHeader('Set-Cookie', `${PARTNER_COOKIE}=${encodeURIComponent(tok)}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax${config.isProduction ? '; Secure' : ''}`);
+    return res.status(201).json({ ok: true, refCode });
+  });
+
+  app.post('/rewards/api/auth/login', async (req, res) => {
+    if (!pool) return res.status(503).json({ message: 'Database not configured.' });
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const pw = String(req.body?.password || '');
+    const r = await pool.query('SELECT * FROM rewards.partners WHERE email=$1', [email]);
+    if (r.rowCount === 0 || !checkPw(pw, r.rows[0].password_hash)) return res.status(401).json({ message: 'Invalid email or password.' });
+    const tok = signToken(config.sessionSecret, { pid: r.rows[0].id, exp: Date.now() + 7 * 86400000 });
+    res.setHeader('Set-Cookie', `${PARTNER_COOKIE}=${encodeURIComponent(tok)}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax${config.isProduction ? '; Secure' : ''}`);
+    return res.json({ ok: true });
+  });
+
+  app.post('/rewards/api/auth/logout', (_req, res) => {
+    res.setHeader('Set-Cookie', `${PARTNER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+    return res.json({ ok: true });
+  });
+
+  app.get('/rewards/api/partner/me', async (req, res) => {
+    const pid = getPartnerUid(req);
+    if (!pid || !pool) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const r = await pool.query('SELECT * FROM rewards.partners WHERE id=$1', [pid]);
+    if (r.rowCount === 0) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const p = r.rows[0];
+    const [comms, pos] = await Promise.all([
+      pool.query('SELECT order_id AS "orderId", sale_amount_inr AS "saleAmountInr", commission_inr AS "commissionInr" FROM rewards.commissions WHERE partner_id=$1 ORDER BY created_at DESC LIMIT 50', [pid]),
+      pool.query('SELECT amount_inr AS "amountInr", method, destination, status FROM rewards.payouts WHERE partner_id=$1 ORDER BY created_at DESC LIMIT 50', [pid]),
+    ]);
+    return res.json({
+      partner: {
+        id: p.id, name: p.name, email: p.email, emailVerified: Boolean(p.email_verified),
+        telegramVerified: Boolean(p.telegram_verified), telegramChatId: p.telegram_chat_id || null,
+        refCode: p.ref_code, cashBalanceInr: Number(p.cash_balance_inr || 0),
+        promoCreditsInr: Number(p.promo_credits_inr || 0), salesCount: Number(p.sales_count || 0),
+        clicks: Number(p.clicks || 0), totalWithdrawnInr: Number(p.total_withdrawn_inr || 0),
+      },
+      referralLink: `${config.publicBaseUrl}/?ref=${p.ref_code}`,
+      telegram: { configured: Boolean(config.telegramBotToken), deepLink: `https://t.me/${config.telegramBotUsername}?start=${p.ref_code}` },
+      history: { commissions: comms.rows, payouts: pos.rows },
     });
-    return res.status(201).json({ ok: true, key, invoiceId: invId });
   });
 
-  app.get('/admin', (_req, res) => {
-    res.type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>InstaGrab Admin — Unified Server</title><link rel="stylesheet" href="/static/landing.css"></head>
-<body><main class="container doc"><h1>InstaGrab Unified Server Admin</h1>
-<p class="updated">Single Render Free service &bull; All modules connected to Supabase Postgres.</p>
-<div class="callout"><a href="/health">/health</a> &bull; <a href="/status">/status</a> &bull; <a href="/portal">/portal</a> &bull; <a href="/zapupi/pay">/zapupi/pay</a> &bull; <a href="/pay/usdt">/pay/usdt</a></div>
-<p>Protected API endpoints require <code>Authorization: Bearer ADMIN_API_KEY</code> or session login via <code>POST /admin/auth/login</code>.</p>
-</main></body></html>`);
+  app.post('/rewards/api/partner/payouts', async (req, res) => {
+    const pid = getPartnerUid(req);
+    if (!pid || !pool) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const r = await pool.query('SELECT * FROM rewards.partners WHERE id=$1', [pid]);
+    if (r.rowCount === 0) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const p = r.rows[0];
+    const amt = Math.round(Number(req.body?.amountInr || 0) * 100) / 100;
+    const method = String(req.body?.method || 'upi').toLowerCase();
+    const dest = String(req.body?.destination || '').trim();
+    if (amt < 100) return res.status(400).json({ message: 'Minimum payout is ₹100.' });
+    if (amt > Number(p.cash_balance_inr)) return res.status(400).json({ message: 'Insufficient withdrawable cash commission balance.' });
+    if (dest.length < 5) return res.status(400).json({ message: 'Enter a valid UPI ID or USDT address.' });
+    const now = new Date().toISOString();
+    await pool.query('UPDATE rewards.partners SET cash_balance_inr=cash_balance_inr-$2 WHERE id=$1', [pid, amt]);
+    await pool.query('INSERT INTO rewards.payouts (id,partner_id,partner_email,ref_code,amount_inr,method,destination,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,\'pending\',$8,$8)', [crypto.randomUUID(), pid, p.email, p.ref_code, amt, method, dest.slice(0, 120), now]);
+    sendTelegramMessage(config, config.telegramAdminChatId, `New Payout Request!\nPartner: ${p.email}\nAmount: ₹${amt}\nMethod: ${method.toUpperCase()}\nTo: ${dest}`).catch(() => {});
+    return res.status(201).json({ ok: true });
   });
 
-  app.get(['/receipts', '/rewards', '/affiliate'], (req, res) => {
+  // ===== 10. RECEIPTS LOOKUP & AFFILIATE REDIRECT =====
+  app.get('/affiliate', (_req, res) => res.redirect('/rewards'));
+  app.get('/receipts', async (_req, res) => {
+    let rows = [];
+    if (pool) {
+      const r = await pool.query('SELECT id, network, expected_amount_formatted, status, paid_at FROM payments.invoices ORDER BY created_at DESC LIMIT 20').catch(() => ({ rows: [] }));
+      rows = r.rows;
+    }
+    const items = rows.length
+      ? rows.map((x) => `<div class="wallet-card"><div class="wallet-label">${escapeHtml(x.id)} &bull; ${escapeHtml(x.network)} &bull; ${escapeHtml(x.status.toUpperCase())}</div><code class="wallet-addr">${escapeHtml(x.expected_amount_formatted)} USDT</code></div>`).join('')
+      : '<p class="sub">No receipts yet.</p>';
     res.type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>InstaGrab — ${escapeHtml(req.path.slice(1))}</title><link rel="stylesheet" href="/static/landing.css"></head>
-<body><main class="container doc"><h1>InstaGrab ${escapeHtml(req.path.slice(1).toUpperCase())}</h1>
-<p class="updated">Running inside instagrab-unified-server (Supabase Postgres connected).</p>
-<p><a href="/">Back to Home</a> &bull; <a href="/portal">Manage License</a> &bull; <a href="/status">System Status</a></p>
-</main></body></html>`);
+<title>Receipts — InstaGrab</title><link rel="stylesheet" href="/static/zapupi.css"></head>
+<body><main class="shell"><section class="card"><div class="brand"><span class="dot"></span>InstaGrab Receipts</div>
+<h1>Recent Invoices &amp; Receipts</h1>${items}
+<a class="back-link" href="/portal">Lookup License Key</a><a class="back-link" href="/">Back to Home</a></section></main></body></html>`);
   });
 
   app.use((_req, res) => res.status(404).json({ error: 'NOT_FOUND' }));

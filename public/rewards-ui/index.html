@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InstaGrab Partner &amp; Rewards Portal</title>
+  <link rel="stylesheet" href="/static/rewards-ui/rewards.css">
+</head>
+<body>
+  <div id="auth-view" class="auth-wrap" hidden>
+    <div class="auth-card">
+      <div class="brand-row">
+        <span class="brand-dot"></span>
+        <h1>InstaGrab Partners &amp; Rewards</h1>
+      </div>
+      <p class="muted">Earn real <strong>20% cash commission</strong> on verified referrals, or unlock <strong>2× promo credits</strong> (non-withdrawable, for InstaGrab use only).</p>
+
+      <div class="auth-tabs">
+        <button type="button" class="tab active" data-auth-tab="login">Sign in</button>
+        <button type="button" class="tab" data-auth-tab="register">Create account</button>
+      </div>
+
+      <form id="auth-form">
+        <div id="name-group" hidden>
+          <label class="field-label" for="p-name">Full Name</label>
+          <input id="p-name" class="input" placeholder="Your name">
+        </div>
+        <label class="field-label" for="p-email">Email</label>
+        <input id="p-email" type="email" class="input" placeholder="you@example.com" required>
+        <label class="field-label" for="p-password">Password</label>
+        <input id="p-password" type="password" class="input" placeholder="Min 6 characters" required>
+        <button type="submit" class="btn-primary btn-full" id="auth-submit">Sign in</button>
+        <p id="auth-error" class="error-text" hidden></p>
+      </form>
+    </div>
+  </div>
+
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand-row">
+          <span class="brand-dot"></span>
+          <strong>InstaGrab Partners</strong>
+        </div>
+        <div class="topbar-actions">
+          <span class="muted" id="partner-email-label"></span>
+          <span class="badge badge-ok" id="verified-badge" hidden>VERIFIED</span>
+          <button type="button" class="btn-ghost" id="logout-btn">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main">
+      <div id="toast" class="toast" hidden></div>
+
+      <div id="verify-banner" class="verify-banner" hidden>
+        <span>Please verify your email address to unlock real cash payouts.</span>
+        <button type="button" class="btn-primary" id="resend-verify-btn">Send Verification Email</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Withdrawable Cash Commission</div>
+          <div class="kpi-val" id="kpi-cash">₹0</div>
+          <div class="muted">Real money earned from verified 20% referral sales</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">InstaGrab Promo Credits</div>
+          <div class="kpi-val" id="kpi-credits">₹0</div>
+          <div class="muted">Non-withdrawable • Usable only for InstaGrab PRO</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Verified Referral Sales</div>
+          <div class="kpi-val" id="kpi-sales">0</div>
+          <div class="muted" id="kpi-clicks">0 link clicks</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Total Paid Out</div>
+          <div class="kpi-val" id="kpi-withdrawn">₹0</div>
+          <div class="muted">Completed UPI / USDT withdrawals</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Your Referral Link (Earn 20% Real Commission per Sale)</h3>
+        <div class="ref-row">
+          <input id="ref-link" class="input mono" readonly>
+          <button type="button" class="btn-primary" id="copy-ref-btn">Copy Link</button>
+        </div>
+        <p class="muted note-top">Share this link with friends or on Reels/Shorts. Every new buyer who purchases InstaGrab PRO (₹499) earns you real withdrawable commission (<strong>~₹99.80</strong>). Self-referrals are blocked.</p>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h3>Request Real Cash Payout</h3>
+          <p class="muted">Withdraw from your <strong>Cash Commission</strong> balance only (promo credits cannot be withdrawn). Minimum ₹100. Reviewed manually before transfer.</p>
+          <form id="payout-form" class="stack">
+            <label class="field-label" for="po-amount">Amount (₹)</label>
+            <input id="po-amount" type="number" min="100" step="1" class="input" placeholder="100" required>
+            <label class="field-label" for="po-method">Payout Method</label>
+            <select id="po-method" class="input">
+              <option value="upi">UPI (India)</option>
+              <option value="usdt">USDT (TRC20 / BEP20)</option>
+            </select>
+            <label class="field-label" for="po-dest">UPI ID or USDT Wallet Address</label>
+            <input id="po-dest" class="input" placeholder="name@upi or wallet address" required>
+            <button type="submit" class="btn-primary btn-full">Submit Payout Request</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>2× Promotional Credits (For App Use Only)</h3>
+          <p class="muted">Prepay <strong>₹100</strong> and receive <strong>₹200 in InstaGrab credits</strong> (strictly non-withdrawable, no cash value). Use credits toward InstaGrab PRO licenses and add-on tools.</p>
+          <div class="callout">
+            Credits are issued separately from your cash commission wallet and can never be converted to cash.
+          </div>
+          <a href="https://instagrab.whatsaapapiservice.in/" class="btn-secondary-link" target="_blank" rel="noopener noreferrer">Open InstaGrab Website</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Telegram OTP Verification (Optional 2FA)</h3>
+        <div class="ref-row">
+          <span class="muted" id="tg-status-text">Link your Telegram to receive instant 6-digit OTP codes.</span>
+          <span class="badge badge-ok" id="tg-verified-badge" hidden>TELEGRAM VERIFIED</span>
+          <a id="tg-deeplink-btn" class="btn-secondary-link" target="_blank" rel="noopener noreferrer" hidden>Open Telegram Bot</a>
+        </div>
+        <div class="ref-row note-top" id="tg-controls">
+          <input id="tg-chat-id" class="input" placeholder="Telegram Chat ID (or use bot link)">
+          <button type="button" class="btn-primary" id="tg-send-otp-btn">Send 6-Digit OTP</button>
+        </div>
+        <div class="ref-row note-top" id="tg-verify-row">
+          <input id="tg-otp-input" class="input mono" maxlength="6" placeholder="Enter 6-digit OTP">
+          <button type="button" class="btn-primary" id="tg-verify-otp-btn">Verify OTP</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Recent Payout Requests</h3>
+        <div id="payouts-list" class="list"></div>
+      </div>
+
+      <div class="card">
+        <h3>Verified Commission History</h3>
+        <div id="commissions-list" class="list"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/rewards-ui/rewards.js"></script>
+</body>
+</html>

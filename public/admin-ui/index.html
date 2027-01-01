@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InstaGrab Admin Command Center</title>
+  <link rel="stylesheet" href="/static/admin-ui/admin.css">
+</head>
+<body>
+  <div id="login-view" class="login-wrap" hidden>
+    <form id="login-form" class="login-card">
+      <div class="brand-row">
+        <span class="brand-dot"></span>
+        <h1>InstaGrab Admin</h1>
+      </div>
+      <p class="muted">Unified control center for all 4 InstaGrab microservices.</p>
+      <label class="field-label" for="admin-password">Admin Password</label>
+      <input id="admin-password" type="password" class="input" autocomplete="current-password" placeholder="Enter ADMIN_PANEL_PASSWORD" required>
+      <button type="submit" class="btn-primary btn-full" id="login-btn">Sign in</button>
+      <p id="login-error" class="error-text" hidden></p>
+    </form>
+  </div>
+
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand-row">
+          <span class="brand-dot"></span>
+          <strong>InstaGrab Admin</strong>
+        </div>
+        <nav class="tabs" id="tab-nav">
+          <button type="button" class="tab active" data-tab="overview">Overview</button>
+          <button type="button" class="tab" data-tab="mobile">Mobile Releases</button>
+          <button type="button" class="tab" data-tab="licenses">Licenses</button>
+          <button type="button" class="tab" data-tab="rewards">Partners &amp; Payouts</button>
+          <button type="button" class="tab" data-tab="health">Services Health</button>
+        </nav>
+        <div class="topbar-actions">
+          <button type="button" class="btn-ghost" id="refresh-btn">Refresh</button>
+          <button type="button" class="btn-ghost" id="logout-btn">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main">
+      <div id="toast" class="toast" hidden></div>
+
+      <!-- Overview -->
+      <section class="panel" data-panel="overview">
+        <div class="panel-head">
+          <h2>System Overview</h2>
+          <span class="muted" id="overview-updated">Loading...</span>
+        </div>
+        <div class="kpi-grid" id="kpi-grid"></div>
+        <div class="card">
+          <h3>Upstream Feed Status</h3>
+          <div id="overview-details" class="list"></div>
+        </div>
+      </section>
+
+      <!-- Mobile Releases -->
+      <section class="panel" data-panel="mobile" hidden>
+        <div class="panel-head">
+          <h2>Mobile App Release Manager</h2>
+          <span class="muted">Updates instagrab-mobile-backend live</span>
+        </div>
+        <form id="mobile-config-form" class="card form-grid">
+          <div>
+            <label class="field-label" for="m-latest">Latest Version</label>
+            <input id="m-latest" class="input" placeholder="1.3.0" required>
+          </div>
+          <div>
+            <label class="field-label" for="m-min">Minimum Version</label>
+            <input id="m-min" class="input" placeholder="1.0.0">
+          </div>
+          <div class="span-2">
+            <label class="field-label" for="m-apk-url">APK Download URL</label>
+            <input id="m-apk-url" class="input" placeholder="https://instagrab.whatsaapapiservice.in/download/android">
+          </div>
+          <div class="span-2">
+            <label class="field-label" for="m-notes">Release Notes</label>
+            <textarea id="m-notes" class="input textarea" rows="3" placeholder="What's new in this version..."></textarea>
+          </div>
+          <div>
+            <label class="field-label" for="m-price">Price Label</label>
+            <input id="m-price" class="input" placeholder="₹499">
+          </div>
+          <div class="check-row">
+            <input id="m-maint" type="checkbox">
+            <label for="m-maint">Maintenance Mode</label>
+          </div>
+          <div class="span-2">
+            <button type="submit" class="btn-primary" id="save-mobile-btn">Publish Update Config</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Licenses -->
+      <section class="panel" data-panel="licenses" hidden>
+        <div class="panel-head">
+          <h2>Licenses Manager</h2>
+          <span class="muted">IGPRO lifetime keys (instagrab-backend)</span>
+        </div>
+        <form id="issue-license-form" class="card inline-form">
+          <input id="issue-email" class="input" placeholder="Buyer email (optional)">
+          <input id="issue-note" class="input" placeholder="Note / order ID (optional)">
+          <button type="submit" class="btn-primary">Issue Key</button>
+        </form>
+        <div class="card table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Key</th>
+                <th>Buyer</th>
+                <th>Devices</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="licenses-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Partners & Payouts -->
+      <section class="panel" data-panel="rewards" hidden>
+        <div class="panel-head">
+          <h2>Partners &amp; Payouts</h2>
+          <span class="muted">Real 20% commission payouts &amp; 2× non-withdrawable credits</span>
+        </div>
+        <div class="card">
+          <h3>Payout Requests</h3>
+          <div id="payouts-admin-list" class="list"></div>
+        </div>
+        <div class="card table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Partner</th>
+                <th>Ref Code</th>
+                <th>Cash Balance</th>
+                <th>Promo Credits</th>
+                <th>Sales</th>
+                <th>Grant Credits</th>
+              </tr>
+            </thead>
+            <tbody id="partners-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Services Health -->
+      <section class="panel" data-panel="health" hidden>
+        <div class="panel-head">
+          <h2>Services Health</h2>
+          <span class="muted" id="health-updated">Checking...</span>
+        </div>
+        <div id="health-grid" class="kpi-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/admin-ui/admin.js"></script>
+</body>
+</html>
